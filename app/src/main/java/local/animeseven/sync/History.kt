@@ -99,12 +99,15 @@ fun resumeTarget(r: Record): ResumeTarget =
     if (r.done && r.nextUrl != null) ResumeTarget(r.ep + 1, r.nextUrl, 0.0)
     else ResumeTarget(r.ep, r.url, if (r.done) 0.0 else r.pos)
 
+/** Extra built-in defaults (YouTube catalog) consulted after [SERIES_SKIP]; set at startup. */
+var extraSkip: (String) -> Pair<Int, Int>? = { null }
+
 /** Defaults overlaid by built-in SERIES_SKIP overlaid by the record's own skip (all keys kept). */
 private fun skipObject(slug: String, r: Record?): JsonObject {
     val m = LinkedHashMap<String, JsonElement>()
     m["introEnd"] = num(0)
     m["outroSkip"] = num(0)
-    SERIES_SKIP[slug]?.let { (i, o) ->
+    (SERIES_SKIP[slug] ?: extraSkip(slug))?.let { (i, o) ->
         m["introEnd"] = num(i)
         m["outroSkip"] = num(o)
     }

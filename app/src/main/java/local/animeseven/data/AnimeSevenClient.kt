@@ -65,7 +65,7 @@ class AnimeSevenClient(context: Context) {
 
     suspend fun home(): List<SeriesCard> = Parsers.parseSeriesCards(get("$BASE/"))
 
-    suspend fun series(id: Int): SeriesDetail = Parsers.parseSeriesDetail(get("$BASE/$id/"), fallbackId = id)
+    suspend fun series(id: Int): SeriesDetail = YtCatalog.detail(id) ?: Parsers.parseSeriesDetail(get("$BASE/$id/"), fallbackId = id)
 
     suspend fun seriesBySlugUrl(url: String): SeriesDetail {
         val id = Regex("""anime-seven\.com/(\d+)/?""").find(url)?.groupValues?.get(1)?.toIntOrNull()

@@ -18,7 +18,15 @@ data class Episode(
     val ep: Int,
     val playId: Long,
     val url: String,
+    /** YouTube series only: season index (1-based), 0 = anime-seven. */
+    val season: Int = 0,
+    /** e.g. "ภาค 1 ตอน 3"; empty = show "ตอนที่ <ep>". */
+    val label: String = "",
+    /** One long clip for a whole season: no OP/ED skipping. */
+    val compilation: Boolean = false,
 )
+
+data class Season(val name: String, val compilation: Boolean)
 
 data class SeriesDetail(
     val id: Int,
@@ -32,6 +40,9 @@ data class SeriesDetail(
     val dub: Boolean,
     val sub: Boolean,
     val finished: Boolean,
+    val seasons: List<Season> = emptyList(),
+    val youtube: Boolean = false,
+    val channel: String = "",
 )
 
 data class VideoSource(

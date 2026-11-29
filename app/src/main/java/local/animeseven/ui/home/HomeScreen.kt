@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -60,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -68,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import local.animeseven.container
+import local.animeseven.data.YtCatalog
 import local.animeseven.player.ui.PlayerActivity
 import local.animeseven.sync.SyncState
 import local.animeseven.sync.resumeTarget
@@ -122,6 +127,8 @@ fun HomeScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
     val cards = (web as? WebState.Ready)?.cards.orEmpty().associateBy { it.id }
+    fun labelOf(e: Entry): String? =
+        e.seriesId?.takeIf { YtCatalog.isYt(it) }?.let { id -> details[id]?.episodes?.firstOrNull { it.ep == e.record.ep }?.label }
     fun posterOf(e: Entry): String? = e.seriesId?.let { details[it]?.posterUrl ?: cards[it]?.posterUrl }
 
     val syncChip: @Composable () -> Unit = {
@@ -143,7 +150,7 @@ fun HomeScreen(
                     TopBar("ดูต่อ") { syncChip() }
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                         items(entries, key = { it.slug }) { e ->
-                            EntryRow(e, posterOf(e), selected = e.slug == selected.slug, onClick = { selectedSlug = e.slug }, onSkip = onSkip, onDelete = onDelete)
+                            EntryRow(e, posterOf(e), labelOf(e), selected = e.slug == selected.slug, onClick = { selectedSlug = e.slug }, onSkip = onSkip, onDelete = onDelete)
                         }
                     }
                 }
@@ -177,14 +184,14 @@ fun HomeScreen(
                     } else {
                         val hero = entries.first()
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            Hero(hero, posterOf(hero), details[hero.seriesId]?.dub == true, details[hero.seriesId]?.sub == true, ctx, onOpenSeries)
+                            Hero(hero, posterOf(hero), labelOf(hero), details[hero.seriesId]?.dub == true, details[hero.seriesId]?.sub == true, ctx, onOpenSeries)
                         }
                         val rest = entries.drop(1)
                         if (rest.isNotEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("กำลังดู", trailing = "ทั้งหมด ${entries.size}") }
                             items(rest, key = { it.slug }, span = { GridItemSpan(maxLineSpan) }) { e ->
                                 EntryRow(
-                                    e, posterOf(e), selected = false,
+                                    e, posterOf(e), labelOf(e), selected = false,
                                     onClick = { e.seriesId?.let(onOpenSeries) },
                                     onSkip = onSkip, onDelete = onDelete,
                                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -196,6 +203,9 @@ fun HomeScreen(
                         }
                     }
 
+                    if (YtCatalog.all().isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { YoutubeRow(onOpenSeries) }
+                    }
                     item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("อัปเดตล่าสุดในเว็บ") }
                     when (val w = web) {
                         is WebState.Loading -> items(6) { i ->
@@ -278,6 +288,7 @@ private fun SyncToast(onRetry: () -> Unit, modifier: Modifier = Modifier) {
 private fun Hero(
     e: Entry,
     poster: String?,
+    epLabel: String?,
     dub: Boolean,
     sub: Boolean,
     ctx: Context,
@@ -287,7 +298,8 @@ private fun Hero(
     val rt = resumeTarget(r)
     val (en, th) = splitTitle(r.title ?: e.slug)
     val lang = if (dub) " · พากย์ไทย" else if (sub) " · ซับไทย" else ""
-    val subtitle = (if (th.isNotEmpty()) "$th · " else "") + "ตอนที่ ${r.ep}" + lang
+    val epName = if (!epLabel.isNullOrEmpty()) epLabel else "ตอนที่ ${r.ep}"
+    val subtitle = (if (th.isNotEmpty()) "$th · " else "") + epName + lang
     val progress = if (r.done) 1f else if (r.dur > 0) (r.pos / r.dur).toFloat().coerceIn(0f, 1f) else 0f
     Box(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).fillMaxWidth().height(300.dp)
@@ -306,7 +318,13 @@ private fun Hero(
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp)) {
             Text("ดูล่าสุด", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
             Text(en, color = text, fontSize = 21.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
-            Text(subtitle, color = text2, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
+            Text(subtitle, color = text2, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp, bottom = if (epLabel != null) 6.dp else 12.dp))
+            if (epLabel != null) {
+                Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppChip("พากย์ไทย", container = okSoft, content = ok, border = null)
+                    AppChip("YouTube")
+                }
+            }
             Row(Modifier.padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppProgressBar(progress, Modifier.weight(1f))
                 Text(
@@ -316,7 +334,8 @@ private fun Hero(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppButton(
-                    if (r.done && r.nextUrl != null) "ดูตอน ${rt.ep}" else "ดูต่อ ตอน ${rt.ep}",
+                    if (epLabel != null) "ดูต่อ $epLabel"
+                    else if (r.done && r.nextUrl != null) "ดูตอน ${rt.ep}" else "ดูต่อ ตอน ${rt.ep}",
                     onClick = { play(ctx, e, rt.ep) },
                     modifier = Modifier.weight(1f),
                     icon = Icons.Filled.PlayArrow,
@@ -335,6 +354,7 @@ private fun Hero(
 private fun EntryRow(
     e: Entry,
     poster: String?,
+    epLabel: String?,
     selected: Boolean,
     onClick: () -> Unit,
     onSkip: (Entry) -> Unit,
@@ -343,6 +363,11 @@ private fun EntryRow(
 ) {
     val r = e.record
     val status = when {
+        epLabel != null -> when {
+            r.done -> "ดูจบ $epLabel"
+            r.dur > 0 -> "$epLabel · ${fmtTime(r.pos)} / ${fmtTime(r.dur)} · พากย์ไทย · YouTube"
+            else -> "$epLabel · พากย์ไทย · YouTube"
+        }
         r.done -> "ดูจบตอน ${r.ep} → ตอน ${r.ep + 1}"
         r.dur > 0 -> "ตอน ${r.ep} · เหลือ ${kotlin.math.ceil((r.dur - r.pos).coerceAtLeast(0.0) / 60).toInt()} นาที"
         else -> "ตอน ${r.ep}"
@@ -369,6 +394,25 @@ private fun EntryRow(
             }
         },
     )
+}
+
+@Composable
+private fun YoutubeRow(onOpenSeries: (Int) -> Unit) {
+    Column {
+        SectionHeader("พากย์ไทยจาก YouTube", trailing = "Ani-One Thailand")
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(YtCatalog.all(), key = { it.id }) { d ->
+                Column(Modifier.width(220.dp).clip(RoundedCornerShape(12.dp)).clickable { onOpenSeries(d.id) }) {
+                    Poster(d.posterUrl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = RoundedCornerShape(12.dp))
+                    Text(
+                        d.title, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+                    )
+                    Text("${d.seasons.size} ภาค · พากย์ไทย", color = text3, fontSize = 12.sp)
+                }
+            }
+        }
+    }
 }
 
 @Composable

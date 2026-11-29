@@ -72,6 +72,7 @@ import local.animeseven.data.SeriesDetail
 import local.animeseven.download.EpState
 import local.animeseven.download.EpStatus
 import local.animeseven.download.PrefetchPlanner
+import local.animeseven.player.YouTubePlayer
 import local.animeseven.player.ui.PlayerActivity
 import local.animeseven.sync.resumeTarget
 import local.animeseven.sync.skipFor
@@ -139,7 +140,10 @@ private fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
 private class EpTab(val label: String, val eps: List<Episode>)
 
-private fun buildTabs(eps: List<Episode>): List<EpTab> {
+private fun buildTabs(d: SeriesDetail): List<EpTab> {
+    if (d.seasons.isNotEmpty()) return d.seasons.mapIndexed { i, se -> EpTab(se.name, d.episodes.filter { it.season == i + 1 }) }
+    val eps = d.episodes
+
     if (eps.size <= 50) return listOf(EpTab("ทั้งหมด", eps))
     val chunks = eps.chunked(50).map { EpTab("${it.first().ep}–${it.last().ep}", it) }
     return chunks + EpTab("ล่าสุด", eps.takeLast(20))
@@ -161,9 +165,11 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
     val watched = remember(record) { record?.watched?.toSet().orEmpty() }
     val eps = detail.episodes
     val cols = if (inline || LocalConfiguration.current.screenWidthDp >= 600) 6 else 5
-    val tabs = remember(eps) { buildTabs(eps) }
+    val tabs = remember(detail) { buildTabs(detail) }
+    val yt = detail.seasons.isNotEmpty()
     var sel by rememberSaveable(detail.id) { mutableIntStateOf(-1) }
-    val tabIdx = if (sel in tabs.indices) sel else tabs.lastIndex
+    val resumeSeason = (rt?.ep ?: eps.firstOrNull()?.ep)?.let { n -> eps.firstOrNull { it.ep == n }?.season }
+    val tabIdx = if (sel in tabs.indices) sel else if (yt) ((resumeSeason ?: 1) - 1).coerceIn(tabs.indices) else tabs.lastIndex
     var showSkip by remember { mutableStateOf(false) }
 
     val canPlay = slug.isNotEmpty() && eps.isNotEmpty()
@@ -172,9 +178,10 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
     }
     val resumeEp = rt?.ep ?: eps.firstOrNull()?.ep ?: 1
     val resumePos = rt?.pos ?: 0.0
+    val resumeName = eps.firstOrNull { it.ep == resumeEp }?.label?.takeIf { it.isNotEmpty() } ?: "ตอน $resumeEp"
     val resumeLabel =
-        if (rt != null) "ดูต่อ ตอน ${rt.ep}" + (if (rt.pos > 0) " · ${fmtTime(rt.pos)}" else "")
-        else "เริ่มดู ตอน $resumeEp"
+        if (rt != null) "ดูต่อ $resumeName" + (if (rt.pos > 0) " · ${fmtTime(rt.pos)}" else "")
+        else "เริ่มดู $resumeName"
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
@@ -255,19 +262,40 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
             }
             val curEp = rt?.ep
             val lastEp = eps.lastOrNull()?.ep
-            items(tabs[tabIdx].eps.chunked(cols)) { row ->
+            val tabEps = tabs[tabIdx].eps
+            if (yt && detail.seasons[tabIdx].compilation) {
+                item {
+                    Text(
+                        "ภาคนี้ ${detail.channel} ลงเป็นคลิปเดียวยาว — แอปจำนาทีที่ดูไว้ให้ แต่ไม่มีตารางตอน / ไม่ข้าม OP เอง ใช้ปุ่ม +85 วิ แทน",
+                        color = text3, fontSize = 12.5.sp, lineHeight = 18.sp,
+                        modifier = Modifier.padding(horizontal = if (inline) 18.dp else 20.dp, vertical = 6.dp).fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp)).border(1.dp, text3.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                    )
+                }
+                items(tabEps, key = { it.ep }) { e ->
+                    val cur = e.ep == curEp
+                    CompilationCard(
+                        e, watched = e.ep in watched, current = cur,
+                        durSec = if (cur) record.dur else 0.0,
+                        progress = if (cur) progressOf(record.pos, record.dur, record.done) else 0f,
+                        modifier = Modifier.padding(start = if (inline) 18.dp else 20.dp, end = if (inline) 18.dp else 20.dp, bottom = 12.dp),
+                        onClick = { play(e.ep) },
+                    )
+                }
+            } else items(tabEps.chunked(cols)) { row ->
                 Row(
                     Modifier.fillMaxWidth().padding(start = if (inline) 18.dp else 20.dp, end = if (inline) 18.dp else 20.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     for (e in row) {
                         EpisodeCell(
-                            ep = e.ep,
+                            ep = if (yt) tabEps.indexOf(e) + 1 else e.ep,
                             watched = e.ep in watched,
                             current = e.ep == curEp,
-                            isNew = e.ep == lastEp && e.ep !in watched && e.ep != curEp,
-                            progress = if (e.ep == curEp && record != null && !record.done) progressOf(record.pos, record.dur, false) else 0f,
-                            download = dl[PrefetchPlanner.key(slug, e.ep)],
+                            isNew = !yt && e.ep == lastEp && e.ep !in watched && e.ep != curEp,
+                            progress = if (e.ep == curEp && !record.done) progressOf(record.pos, record.dur, false) else 0f,
+                            download = if (yt) null else dl[PrefetchPlanner.key(slug, e.ep)],
                             modifier = Modifier.weight(1f),
                             onClick = { play(e.ep) },
                         )
@@ -298,6 +326,12 @@ private fun fmtSpeed(v: Float): String = DecimalFormat("0.##", java.text.Decimal
 
 @Composable
 private fun Tags(d: SeriesDetail) {
+    if (d.youtube) {
+        Tag("พากย์ไทย")
+        Tag("${d.channel} · YouTube")
+        Tag("${d.seasons.size} ภาค")
+        return
+    }
     if (d.dub) Tag("พากย์ไทย") else if (d.sub) Tag("ซับไทย")
     Tag(if (d.finished) "จบแล้ว" else "ยังไม่จบ")
     if (d.episodes.isNotEmpty()) Tag("${d.episodes.size} ตอน")
@@ -388,6 +422,38 @@ private fun InlineHeader(d: SeriesDetail, label: String, progress: Float, canPla
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
             Text(label, color = text2, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
             AppProgressBar(progress)
+        }
+    }
+}
+
+@Composable
+private fun CompilationCard(
+    e: Episode,
+    watched: Boolean,
+    current: Boolean,
+    durSec: Double,
+    progress: Float,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(if (current) accentSoft else surface2)
+            .then(if (current) Modifier.border(1.dp, accent, shape) else Modifier)
+            .clickable(onClick = onClick),
+    ) {
+        AsyncImage(
+            model = "https://i.ytimg.com/vi/${YouTubePlayer.videoIdOf(e.url).orEmpty()}/hqdefault.jpg",
+            contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(surface3),
+        )
+        if (progress > 0f) AppProgressBar(progress, height = 3.dp)
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                e.label, color = if (watched && !current) text3 else text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            if (durSec > 0) Text(fmtTime(durSec), color = text2, fontSize = 12.5.sp, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }

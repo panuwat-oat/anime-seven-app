@@ -1,0 +1,40 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:absolute;inset:0;width:100%;height:100%}</style>
+</head><body>
+<div id="p"></div>
+<script>
+// Bridge "A" is injected by YouTubePlayer.kt. Kotlin drives us through the yt* functions below.
+var P = null, ready = false, queued = null;
+function onYouTubeIframeAPIReady() {
+  P = new YT.Player('p', {
+    width: '100%', height: '100%',
+    playerVars: { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, origin: location.origin },
+    events: {
+      onReady: function () { ready = true; A.onReady(); if (queued) { var q = queued; queued = null; q(); } },
+      onStateChange: function (e) { A.onState(e.data); },
+      onError: function (e) { A.onError(e.data); }
+    }
+  });
+}
+function whenReady(f) { if (ready) f(); else queued = f; }
+function ytLoad(id, start, auto) {
+  whenReady(function () {
+    if (auto) P.loadVideoById({ videoId: id, startSeconds: start });
+    else P.cueVideoById({ videoId: id, startSeconds: start });
+  });
+}
+function ytPlay() { whenReady(function () { P.playVideo(); }); }
+function ytPause() { whenReady(function () { P.pauseVideo(); }); }
+function ytStop() { whenReady(function () { P.stopVideo(); }); }
+function ytSeek(s) { whenReady(function () { P.seekTo(s, true); }); }
+function ytRate(r) { whenReady(function () { P.setPlaybackRate(r); }); }
+setInterval(function () {
+  if (!ready || !P.getCurrentTime) return;
+  A.onTime(P.getCurrentTime() || 0, P.getDuration() || 0, P.getVideoLoadedFraction() || 0, P.getPlayerState());
+}, 250);
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body></html>

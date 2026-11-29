@@ -1,5 +1,6 @@
 package local.animeseven.player.ui
 
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -100,6 +101,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
+import local.animeseven.player.YouTubePlayer
 import local.animeseven.ui.theme.accent
 import kotlin.math.abs
 import local.animeseven.ui.theme.accentSoft
@@ -125,6 +127,7 @@ private val LoadingBg = Color(0xFF050506)
 @Composable
 fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
     val ui by vm.ui.collectAsState()
+    val ad by vm.adShowing.collectAsState()
     val cfg = LocalConfiguration.current // changes on split-screen enter/leave/resize (Activity is not recreated)
     val layout = if (multiWindow()) playerLayoutFor(cfg.screenWidthDp, cfg.screenHeightDp) else PlayerLayout.Overlay
     val panel = layout == PlayerLayout.Panel
@@ -154,22 +157,32 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
     }
 
     val video: @Composable BoxScope.() -> Unit = {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
-                    keepScreenOn = true
-                    player = vm.player
-                }
-            },
-            // layout switch builds a new PlayerView; detach the old one (clears only its own surface)
-            onRelease = { it.player = null },
-        )
+        val yt = vm.player as? YouTubePlayer
+        if (yt != null) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                // one WebView lives as long as the player; a layout switch just re-parents it
+                factory = { yt.webView.also { w -> (w.parent as? ViewGroup)?.removeView(w); w.keepScreenOn = true } },
+            )
+        } else {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                        keepScreenOn = true
+                        player = vm.player
+                    }
+                },
+                // layout switch builds a new PlayerView; detach the old one (clears only its own surface)
+                onRelease = { it.player = null },
+            )
+        }
 
-        when (ui.phase) {
+        // YouTube ad: no overlay may cover the WebView, the user taps YouTube's own "skip ad"
+        if (ad) AdOverlay(onBack) else when (ui.phase) {
             Phase.Loading -> LoadingState(ui, onBack)
             Phase.Error -> ErrorState(ui, onBack, onRetry = vm::retry, onWeb = { onOpenWeb(ui.pageUrl) })
             Phase.Ready -> {
@@ -303,6 +316,36 @@ private fun safeInsets(
 
 // ------------------------------------------------------------------ controls overlay (3a)
 
+private fun epName(ui: UiState) = ui.epLabel.ifBlank { "ตอนที่ ${ui.ep}" }
+
+@Composable
+private fun YoutubeChip() {
+    Text(
+        "เล่นผ่าน YouTube", color = text2, fontSize = 11.sp, maxLines = 1,
+        modifier = Modifier.padding(end = 4.dp).clip(RoundedCornerShape(10.dp)).background(Chrome)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+/** Mockup 9b: only a back button and a pill; everything else is YouTube's own UI. */
+@Composable
+private fun AdOverlay(onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(safeInsets(start = 8.dp, top = 4.dp, end = 8.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
+            Spacer(Modifier.weight(1f))
+            Text(
+                "โฆษณาของ YouTube", color = text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Chrome).padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+            Spacer(Modifier.size(48.dp))
+        }
+    }
+}
+
 private data class Flash(val forward: Boolean, val id: Long)
 
 @Composable
@@ -336,7 +379,7 @@ private fun Controls(
             IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(
-                    "${ui.seriesTitle} · ตอนที่ ${ui.ep}",
+                    "${ui.seriesTitle} · ${epName(ui)}",
                     color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -344,6 +387,7 @@ private fun Controls(
                     Text(ui.subtitle, color = text2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            if (vm.isYoutube) YoutubeChip()
             RateButton(ui, vm, rateMenu, onRateMenu, onTouch)
             IconBtn(Icons.Rounded.Lock, "ล็อกจอ", onClick = onLock)
             IconBtn(Icons.Rounded.VideoLibrary, "รายการตอน", onClick = { onEpisodes(); onTouch() })
@@ -444,7 +488,7 @@ private fun ControlsPanel(ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, o
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("${ui.seriesTitle} · ตอนที่ ${ui.ep}", color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            Text("${ui.seriesTitle} · ${epName(ui)}", color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${formatTime(shownPos)} / ${formatTime(ui.durSec)}", color = text2, fontSize = 12.sp, maxLines = 1)
                         }
@@ -750,7 +794,7 @@ private fun EpisodeSheet(ui: UiState, onDismiss: () -> Unit, onPick: (Int) -> Un
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "ตอนที่ ${e.ep}", color = if (cur) accent else text, fontSize = 15.sp,
+                        e.label.ifBlank { "ตอนที่ ${e.ep}" }, color = if (cur) accent else text, fontSize = 15.sp,
                         fontWeight = if (cur) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f),
                     )
                     if (cur) Icon(Icons.Rounded.PlayArrow, "กำลังเล่น", tint = accent, modifier = Modifier.size(20.dp))
@@ -771,7 +815,7 @@ private fun TopBackBar(ui: UiState, onBack: () -> Unit, modifier: Modifier = Mod
         IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             if (ui.seriesTitle.isNotBlank()) {
-                Text("${ui.seriesTitle} · ตอนที่ ${ui.ep}", color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                Text("${ui.seriesTitle} · ${epName(ui)}", color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (ui.subtitle.isNotBlank()) Text(ui.subtitle, color = text2, fontSize = 12.sp, maxLines = 1)
             } else {

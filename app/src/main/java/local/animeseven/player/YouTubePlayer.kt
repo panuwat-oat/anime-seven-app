@@ -1,0 +1,226 @@
+package local.animeseven.player
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.util.UnstableApi
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Media3 [Player] backed by the official YouTube IFrame player in a [WebView] (assets/yt_player.html),
+ * so PlayerViewModel drives YouTube exactly like ExoPlayer. The video id is the MediaItem's mediaId.
+ * Show [webView] where the video should appear. Ads are YouTube's own: while one seems to run
+ * ([adShowing]) we report BUFFERING and the UI must let touches through to the WebView.
+ */
+@UnstableApi
+class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()) {
+    private val main = Handler(Looper.getMainLooper())
+
+    private var items: List<MediaItem> = emptyList()
+    private var playWhenReady = false
+    private var prepared = false
+    private var ytState = -1
+    private var posMs = 0L
+    private var durMs = C.TIME_UNSET
+    private var bufMs = 0L
+    private var speed = 1f
+    private var error: PlaybackException? = null
+    private var ended = false
+
+    // ad heuristic: YouTube says "playing" but the content clock does not move
+    private var lastT = -1.0
+    private var stillSince = 0L
+    private var loadAt = 0L
+    private val _ad = MutableStateFlow(false)
+    val adShowing: StateFlow<Boolean> = _ad.asStateFlow()
+
+    @SuppressLint("SetJavaScriptEnabled")
+    val webView: WebView = WebView(context).apply {
+        setBackgroundColor(Color.BLACK)
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        webChromeClient = WebChromeClient()
+        addJavascriptInterface(Bridge(), "A")
+        val html = context.assets.open("yt_player.html").bufferedReader().use { it.readText() }
+        // YouTube requires embeds to identify themselves by Referer; WebView apps use https://<package>.
+        loadDataWithBaseURL(ORIGIN, html, "text/html", "utf-8", null)
+    }
+
+    private fun js(code: String) = webView.evaluateJavascript(code, null)
+
+    override fun getState(): State {
+        val playlist = items.map {
+            MediaItemData.Builder(it.mediaId)
+                .setMediaItem(it)
+                .setDurationUs(if (durMs == C.TIME_UNSET) C.TIME_UNSET else durMs * 1000)
+                .build()
+        }
+        val state = when {
+            items.isEmpty() || !prepared -> STATE_IDLE
+            error != null -> STATE_IDLE
+            ended -> STATE_ENDED
+            _ad.value -> STATE_BUFFERING
+            ytState == 1 || ytState == 2 -> STATE_READY
+            else -> STATE_BUFFERING
+        }
+        return State.Builder()
+            .setAvailableCommands(
+                Player.Commands.Builder().addAll(
+                    COMMAND_PLAY_PAUSE, COMMAND_PREPARE, COMMAND_STOP, COMMAND_RELEASE,
+                    COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, COMMAND_SET_SPEED_AND_PITCH,
+                    COMMAND_SET_MEDIA_ITEM, COMMAND_CHANGE_MEDIA_ITEMS,
+                    COMMAND_GET_CURRENT_MEDIA_ITEM, COMMAND_GET_TIMELINE,
+                ).build(),
+            )
+            .setPlaylist(playlist)
+            .setPlayWhenReady(playWhenReady, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlaybackState(state)
+            .setPlayerError(error)
+            .setPlaybackParameters(PlaybackParameters(speed))
+            .setContentPositionMs(posMs)
+            .setContentBufferedPositionMs(PositionSupplier.getConstant(bufMs))
+            .build()
+    }
+
+    override fun handleSetMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        items = mediaItems.toList()
+        posMs = if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs
+        durMs = C.TIME_UNSET
+        bufMs = 0L
+        ended = false
+        error = null
+        if (prepared) loadCurrent()
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handlePrepare(): ListenableFuture<*> {
+        prepared = true
+        error = null
+        loadCurrent()
+        return Futures.immediateVoidFuture()
+    }
+
+    private fun loadCurrent() {
+        val id = items.firstOrNull()?.mediaId ?: return
+        ytState = -1
+        lastT = -1.0
+        loadAt = SystemClock.elapsedRealtime()
+        _ad.value = false
+        js("ytLoad(${jsStr(id)}, ${posMs / 1000.0}, $playWhenReady)")
+    }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        this.playWhenReady = playWhenReady
+        if (prepared) js(if (playWhenReady) "ytPlay()" else "ytPause()")
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+        posMs = positionMs.coerceAtLeast(0L)
+        ended = false
+        lastT = -1.0
+        js("ytSeek(${posMs / 1000.0})")
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
+        speed = playbackParameters.speed
+        js("ytRate($speed)")
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleStop(): ListenableFuture<*> {
+        prepared = false
+        ended = false
+        error = null
+        _ad.value = false
+        js("ytStop()")
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleRelease(): ListenableFuture<*> {
+        webView.removeJavascriptInterface("A")
+        webView.destroy()
+        return Futures.immediateVoidFuture()
+    }
+
+    private fun onTime(t: Double, d: Double, loaded: Double, s: Int) {
+        if (!prepared) return
+        ytState = s
+        val now = SystemClock.elapsedRealtime()
+        if (d > 0) durMs = (d * 1000).toLong()
+        bufMs = if (d > 0) (loaded * d * 1000).toLong() else 0L
+        val moved = lastT < 0 || kotlin.math.abs(t - lastT) > 0.05
+        if (moved) stillSince = now
+        lastT = t
+        posMs = (t * 1000).toLong()
+        // playing with a frozen clock, or never started 4 s after a load we asked to autoplay
+        val ad = (s == 1 && now - stillSince > 1500) ||
+            (playWhenReady && posMs == 0L && (s == -1 || s == 3) && now - loadAt > 4000 && t == 0.0)
+        _ad.value = ad
+        invalidateState()
+    }
+
+    private inner class Bridge {
+        // called on a WebView binder thread → hop to main
+        @JavascriptInterface fun onReady() {}
+
+        @JavascriptInterface fun onState(s: Int) {
+            main.post {
+                ytState = s
+                if (s == 0) ended = true
+                if (s == 1) ended = false
+                invalidateState()
+            }
+        }
+
+        @JavascriptInterface fun onTime(t: Double, d: Double, loaded: Double, s: Int) {
+            main.post { this@YouTubePlayer.onTime(t, d, loaded, s) }
+        }
+
+        @JavascriptInterface fun onError(code: Int) {
+            main.post {
+                error = PlaybackException(describe(code), null, PlaybackException.ERROR_CODE_REMOTE_ERROR)
+                invalidateState()
+            }
+        }
+    }
+
+    companion object {
+        const val ORIGIN = "https://local.animeseven"
+
+        private fun jsStr(s: String) = "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+        /** YouTube IFrame API error codes → Thai. */
+        fun describe(code: Int): String = when (code) {
+            2 -> "YouTube: รหัสคลิปไม่ถูกต้อง"
+            5 -> "YouTube: เล่นคลิปนี้ในแอปไม่ได้ (HTML5)"
+            100 -> "YouTube: คลิปถูกลบหรือตั้งเป็นส่วนตัว"
+            101, 150 -> "YouTube: เจ้าของคลิปไม่อนุญาตให้เล่นนอก YouTube"
+            152, 153 -> "YouTube: ตัวเล่นตั้งค่าไม่ถูก (Referer) — แจ้งผู้พัฒนา"
+            else -> "YouTube เล่นไม่ได้ (รหัส $code)"
+        }
+
+        fun watchUrl(id: String) = "https://www.youtube.com/watch?v=$id"
+
+        /** "https://www.youtube.com/watch?v=ID" → ID */
+        fun videoIdOf(url: String): String? = Regex("""[?&]v=([A-Za-z0-9_-]{11})""").find(url)?.groupValues?.get(1)
+    }
+}

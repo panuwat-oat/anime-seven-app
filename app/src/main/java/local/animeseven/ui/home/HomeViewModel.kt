@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import local.animeseven.AppContainer
 import local.animeseven.data.SeriesCard
+import local.animeseven.data.YtCatalog
 import local.animeseven.data.SeriesDetail
 import local.animeseven.sync.Record
 import local.animeseven.ui.SeriesCache

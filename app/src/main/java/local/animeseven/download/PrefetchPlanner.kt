@@ -17,7 +17,7 @@ object PrefetchPlanner {
     fun candidates(history: Map<String, Record>, now: Long): List<Pair<String, Record>> {
         val cutoff = now - RECENT_DAYS * 24L * 60 * 60 * 1000
         return history.entries
-            .filter { (_, r) -> !r.deleted && r.updated >= cutoff }
+            .filter { (_, r) -> !r.deleted && r.updated >= cutoff && r.seriesUrl?.contains("youtube.com") != true }
             .sortedByDescending { it.value.updated }
             .map { it.key to it.value }
     }

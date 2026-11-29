@@ -9,7 +9,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.MediaItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -29,9 +29,12 @@ import local.animeseven.data.AnimeSevenException
 import local.animeseven.data.Episode
 import local.animeseven.data.ErrorKind
 import local.animeseven.data.SeriesDetail
+import local.animeseven.data.YtCatalog
+import local.animeseven.player.YouTubePlayer
 import local.animeseven.data.VideoSource
 import local.animeseven.player.PlayerFactory
 import local.animeseven.player.SkipController
+import local.animeseven.sync.SkipTimes
 import local.animeseven.sync.num
 import kotlin.math.floor
 
@@ -52,6 +55,8 @@ data class UiState(
     val seriesTitle: String = "",
     val subtitle: String = "",
     val ep: Int = 0,
+    /** Name of the current episode ("ภาค 1 ตอน 3"); empty = "ตอนที่ <ep>". */
+    val epLabel: String = "",
     val episodes: List<Episode> = emptyList(),
     val prevEp: Int? = null,
     val nextEp: Int? = null,
@@ -82,7 +87,10 @@ class PlayerViewModel(
     private val prefs = container.prefs
     private val client = container.client
 
-    val player: ExoPlayer = PlayerFactory.create(app, container.okHttp, container.mediaCache)
+    val isYoutube = YtCatalog.isYt(seriesId)
+    val player: Player =
+        if (isYoutube) YouTubePlayer(app) else PlayerFactory.create(app, container.okHttp, container.mediaCache)
+    val adShowing: StateFlow<Boolean> = (player as? YouTubePlayer)?.adShowing ?: MutableStateFlow(false)
 
     private val _ui = MutableStateFlow(UiState(ep = startEp, rate = prefs.playbackRate.value))
     val ui: StateFlow<UiState> = _ui.asStateFlow()
@@ -165,12 +173,15 @@ class PlayerViewModel(
                 val prev = history.history.value[slug]?.takeIf { !it.deleted }
                 val sameEp = prev != null && prev.ep == ep
                 val resume = if (sameEp && !prev.done) prev.pos else 0.0
-                val st = history.skipFor(slug)
+                // a compilation is one long clip: nothing to auto-skip
+                val st = history.skipFor(slug).let { if (episode.compilation) SkipTimes(0.0, 0.0) else it }
                 history.update(
                     slug,
                     mapOf(
                         "title" to JsonPrimitive(s.title),
-                        "seriesUrl" to JsonPrimitive("https://www.anime-seven.com/${s.id}/"),
+                        "seriesUrl" to JsonPrimitive(
+                            if (isYoutube) s.episodes.first().url else "https://www.anime-seven.com/${s.id}/",
+                        ),
                         "ep" to num(ep),
                         "url" to JsonPrimitive(episode.url),
                         "pos" to num(floor(resume)),
@@ -181,7 +192,7 @@ class PlayerViewModel(
                 )
                 val titleParts = splitTitle(s.title)
                 val subtitle = listOf(
-                    titleParts.second,
+                    if (isYoutube) episode.label else titleParts.second,
                     if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
                 ).filter { it.isNotBlank() }.joinToString(" · ")
                 val startSec = if (resume > st.introEnd) resume else 0.0
@@ -192,20 +203,22 @@ class PlayerViewModel(
                 }
                 _ui.update {
                     it.copy(
-                        loadStep = 1, seriesTitle = titleParts.first, subtitle = subtitle, episodes = eps, prevEp = prevN, nextEp = nextN,
+                        loadStep = 1, epLabel = episode.label, seriesTitle = if (isYoutube) s.title else titleParts.first, subtitle = subtitle, episodes = eps, prevEp = prevN, nextEp = nextN,
                         pageUrl = episode.url, introEnd = st.introEnd, outroSkip = st.outroSkip, startLabel = label,
                     )
                 }
 
-                val src = takePrefetch(ep) ?: client.videoSource(episode.playId)
+                val src = if (isYoutube) null else takePrefetch(ep) ?: client.videoSource(episode.playId)
                 _ui.update { it.copy(loadStep = 2) }
 
                 skip.reset(0.0, st.introEnd, st.outroSkip, resume)
                 lastSaveAt = SystemClock.elapsedRealtime()
-                player.setMediaItem(
-                    PlayerFactory.mediaItem(src.manifestUrl, "${s.title} · ตอนที่ $ep", episode.playId.toString()),
-                    (startSec * 1000).toLong(),
-                )
+                val item = if (src == null) {
+                    MediaItem.Builder().setMediaId(YouTubePlayer.videoIdOf(episode.url).orEmpty()).setUri(episode.url).build()
+                } else {
+                    PlayerFactory.mediaItem(src.manifestUrl, "${s.title} · ตอนที่ $ep", episode.playId.toString())
+                }
+                player.setMediaItem(item, (startSec * 1000).toLong())
                 player.setPlaybackSpeed(prefs.playbackRate.value)
                 player.prepare()
                 player.playWhenReady = true
@@ -232,6 +245,7 @@ class PlayerViewModel(
 
     /** Resolve ep+1's video link in the background so switching is instant. */
     private fun prefetchNext() {
+        if (isYoutube) return
         val n = _ui.value.nextEp ?: return
         if (prefetchEp == n) return
         val episode = eps.firstOrNull { it.ep == n } ?: return
@@ -452,6 +466,7 @@ class PlayerViewModel(
 
 /** Map an ExoPlayer failure to a user-facing Thai reason. */
 internal fun describePlayerError(e: PlaybackException): String {
+    if (e.errorCode == PlaybackException.ERROR_CODE_REMOTE_ERROR) e.message?.let { return it }
     var c: Throwable? = e
     while (c != null) {
         if (c is HttpDataSource.InvalidResponseCodeException) {

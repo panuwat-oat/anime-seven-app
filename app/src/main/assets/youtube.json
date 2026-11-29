@@ -1,0 +1,197 @@
+{
+ "version": 1,
+ "series": [
+  {
+   "key": "dr-stone",
+   "title": "Dr. STONE ดอกเตอร์สโตน",
+   "channel": "Ani-One Thailand",
+   "poster": "https://i.ytimg.com/vi/F0mucq3YryM/hqdefault.jpg",
+   "introEnd": 0,
+   "outroSkip": 75,
+   "seasons": [
+    {
+     "name": "ภาค 1",
+     "videos": [
+      {
+       "id": "F0mucq3YryM"
+      },
+      {
+       "id": "nmvfym9sisM"
+      },
+      {
+       "id": "AjbXZu3viKg"
+      },
+      {
+       "id": "PCWdN0aCf_Q"
+      },
+      {
+       "id": "m3EH7siZv10"
+      },
+      {
+       "id": "GHM0H9Q1eCw"
+      },
+      {
+       "id": "xTuj8siGeKg"
+      },
+      {
+       "id": "5EnwDJeKazo"
+      },
+      {
+       "id": "7HHuaEAlohQ"
+      },
+      {
+       "id": "ZRgVqWXcpJg"
+      },
+      {
+       "id": "EnzW89K1rpU"
+      },
+      {
+       "id": "hEvhAbC5ZH8"
+      },
+      {
+       "id": "tBONdB31jsg"
+      },
+      {
+       "id": "TMPhkr7-1HU"
+      },
+      {
+       "id": "JEOZHArVubA"
+      },
+      {
+       "id": "CrAg7AtiALU"
+      },
+      {
+       "id": "ZIXubqO7EHQ"
+      },
+      {
+       "id": "Z_ntrH18GdI"
+      },
+      {
+       "id": "8NaiWPU0Zh4"
+      },
+      {
+       "id": "A_MN9QrRvlc"
+      },
+      {
+       "id": "-Yc7n9HQvDs"
+      },
+      {
+       "id": "iLGXMfE7Nj8"
+      },
+      {
+       "id": "iu29LPW2oJs"
+      },
+      {
+       "id": "xo-XNacEUS0"
+      }
+     ]
+    },
+    {
+     "name": "ภาค 2",
+     "compilation": true,
+     "videos": [
+      {
+       "id": "WrHNHYwwqmw",
+       "title": "ภาค 2 · คลิปรวมทุกตอน"
+      }
+     ]
+    },
+    {
+     "name": "ภาค 3",
+     "videos": [
+      {
+       "id": "iU7sEmUBcuI"
+      },
+      {
+       "id": "Prfj1GjevQc"
+      },
+      {
+       "id": "wYkoWqYu42U"
+      },
+      {
+       "id": "bYZhlkVJAbI"
+      },
+      {
+       "id": "1QpwgfC0Zwg"
+      },
+      {
+       "id": "gLsld5s5CR4"
+      },
+      {
+       "id": "p4JDx4ukKBY"
+      },
+      {
+       "id": "YH1GojPiF-M"
+      },
+      {
+       "id": "gFi1o00zl1M"
+      },
+      {
+       "id": "LuBo43fT7fo"
+      },
+      {
+       "id": "vsQ15esVrhA"
+      },
+      {
+       "id": "-FgtXWSt6N4"
+      },
+      {
+       "id": "9jXvAH8fY8Q"
+      },
+      {
+       "id": "XuCQ10nEfOA"
+      },
+      {
+       "id": "tHtNZmbMr8k"
+      },
+      {
+       "id": "IRO3nF52p60"
+      },
+      {
+       "id": "repBGgKqTvM"
+      },
+      {
+       "id": "T2t7K4IUhzw"
+      },
+      {
+       "id": "DKQ5rTRuRL8"
+      },
+      {
+       "id": "biftU1Wtzn8"
+      },
+      {
+       "id": "6zVYxl55EWk"
+      },
+      {
+       "id": "NVKpXMNs9Y8"
+      }
+     ]
+    },
+    {
+     "name": "ริวซุย",
+     "compilation": true,
+     "videos": [
+      {
+       "id": "7G9HEpZxu00",
+       "title": "ตอนพิเศษริวซุย · คลิปรวม"
+      }
+     ]
+    },
+    {
+     "name": "ภาค 4",
+     "compilation": true,
+     "videos": [
+      {
+       "id": "MCFPUIFjOyo",
+       "title": "ภาค 4 Part 1 · คลิปรวมทุกตอน"
+      },
+      {
+       "id": "NoFX6p1FHV0",
+       "title": "ภาค 4 Part 2 · คลิปรวมทุกตอน"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
