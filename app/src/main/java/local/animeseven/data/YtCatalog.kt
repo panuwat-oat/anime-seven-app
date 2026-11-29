@@ -20,7 +20,7 @@ import java.io.File
 /** Thai-dub series from official YouTube channels (catalog/youtube.json), shown next to anime-seven series. */
 object YtCatalog {
     const val BASE = 1_000_000
-    const val REMOTE = "https://raw.githubusercontent.com/panuwat-oat/anime-seven-app/main/catalog/youtube.json"
+    const val REMOTE = "https://raw.githubusercontent.com/panuwat-oat/anime-seven-app/HEAD/catalog/youtube.json"
 
     @Volatile private var series: List<SeriesDetail> = emptyList()
     @Volatile private var skips: Map<String, Pair<Int, Int>> = emptyMap()
