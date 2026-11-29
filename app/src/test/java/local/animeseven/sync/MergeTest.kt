@@ -78,10 +78,10 @@ class MergeTest {
         val parsed = parseHistory(text)
         assertEquals(Json.parseToJsonElement(text), historyToJson(parsed))
         assertEquals(Json.parseToJsonElement(text), Json.parseToJsonElement(historyToString(parsed)))
-        val r = parsed["swallowed-star"]!!
-        assertEquals(242, r.ep)
-        assertEquals(660.0, r.pos, 0.0)
-        assertEquals(listOf(232, 233, 235, 236, 237, 238, 239, 240, 241), r.watched)
+        val r = parsed["sample-show"]!!
+        assertEquals(7, r.ep)
+        assertEquals(300.0, r.pos, 0.0)
+        assertEquals(listOf(1, 2, 4, 5, 6), r.watched)
         // merge with itself is stable
         assertEquals(parsed, mergeHist(parsed, parsed))
     }

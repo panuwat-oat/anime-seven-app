@@ -33,6 +33,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import local.animeseven.container
+import local.animeseven.download.EpState
 import local.animeseven.sync.SyncState
 import local.animeseven.ui.components.AppChip
 import local.animeseven.ui.components.TopBar
@@ -83,6 +85,9 @@ fun SettingsScreen() {
     val rate by c.prefs.playbackRate.collectAsStateWithLifecycle()
     val landscape by c.prefs.forceLandscape.collectAsStateWithLifecycle()
     val cacheGb by c.prefs.cacheLimitGb.collectAsStateWithLifecycle()
+    val used by c.prefetchStatus.totalBytes.collectAsStateWithLifecycle()
+    val statuses by c.prefetchStatus.statuses.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { c.prefetchStatus.refreshTotal() }
     var showConnect by remember { mutableStateOf(false) }
     var showClear by remember { mutableStateOf(false) }
 
@@ -159,6 +164,12 @@ fun SettingsScreen() {
 
             GroupTitle("พื้นที่เก็บวิดีโอ")
             Group {
+                Cell(
+                    icon = Icons.Outlined.CloudDone,
+                    title = "พื้นที่ที่ใช้",
+                    subtitle = "โหลดล่วงหน้าแล้ว ${statuses.values.count { it.state == EpState.Done }} ตอน",
+                    trailing = { Text("${fmtGb(used)} / $cacheGb GB", color = text2, fontSize = 13.5.sp) },
+                )
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         IconBox(Icons.Outlined.Storage, surface3, text2)
@@ -221,6 +232,8 @@ fun SettingsScreen() {
 }
 
 private fun hhmm(ms: Long): String = SimpleDateFormat("HH:mm", Locale.US).format(Date(ms))
+
+private fun fmtGb(bytes: Long): String = DecimalFormat("0.0", DecimalFormatSymbols(Locale.US)).format(bytes / 1_073_741_824.0) + " GB"
 
 private fun fmtRate(v: Float): String = DecimalFormat("0.##", DecimalFormatSymbols(Locale.US)).format(v) + "×"
 

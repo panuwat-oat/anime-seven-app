@@ -58,6 +58,7 @@ import local.animeseven.ui.theme.line
 import local.animeseven.ui.theme.surface
 import local.animeseven.ui.theme.text
 import local.animeseven.ui.theme.text3
+import local.animeseven.update.UpdateChecker
 import local.animeseven.update.UpdatePrompt
 import okhttp3.OkHttpClient
 
@@ -103,6 +104,11 @@ class MainActivity : ComponentActivity() {
                 UpdatePrompt()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        UpdateChecker.of(this).resumePendingInstall()
     }
 }
 

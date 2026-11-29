@@ -64,6 +64,7 @@ import local.animeseven.ui.theme.text3
 import okhttp3.Request
 import java.io.File
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.util.Locale
 
 data class UpdateInfo(
@@ -203,10 +204,22 @@ class UpdateChecker private constructor(private val appContext: Context) {
         return out
     }
 
+    /** APK waiting for the unknown-sources permission; installed by [resumePendingInstall] on return. */
+    private var pendingInstall: File? = null
+
+    /** Call from Activity.onResume: continues the install once the user granted the permission. */
+    fun resumePendingInstall() {
+        val file = pendingInstall ?: return
+        if (!appContext.packageManager.canRequestPackageInstalls()) return
+        pendingInstall = null
+        if (file.exists()) launchInstaller(file)
+    }
+
     /** Launch the installer for a downloaded file; asks for the unknown-sources permission first if needed. */
     fun launchInstaller(file: File) {
         val ctx = appContext
         if (!ctx.packageManager.canRequestPackageInstalls()) {
+            pendingInstall = file
             ctx.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -235,7 +248,7 @@ private fun mb(bytes: Long): String = String.format(Locale.US, "%.1f", bytes / 1
 private val thaiMonths = listOf("ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.")
 
 internal fun thaiDate(iso: String): String = runCatching {
-    val d = OffsetDateTime.parse(iso)
+    val d = OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault())
     "${d.dayOfMonth} ${thaiMonths[d.monthValue - 1]} ${d.year + 543}"
 }.getOrDefault("")
 

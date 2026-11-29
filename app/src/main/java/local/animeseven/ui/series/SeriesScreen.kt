@@ -25,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Downloading
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.ContentCut
@@ -67,6 +69,9 @@ import coil3.compose.AsyncImage
 import local.animeseven.container
 import local.animeseven.data.Episode
 import local.animeseven.data.SeriesDetail
+import local.animeseven.download.EpState
+import local.animeseven.download.EpStatus
+import local.animeseven.download.PrefetchPlanner
 import local.animeseven.player.ui.PlayerActivity
 import local.animeseven.sync.resumeTarget
 import local.animeseven.sync.skipFor
@@ -85,6 +90,7 @@ import local.animeseven.ui.theme.accentSoft
 import local.animeseven.ui.theme.bg
 import local.animeseven.ui.theme.ed
 import local.animeseven.ui.theme.edSoft
+import local.animeseven.ui.theme.ok
 import local.animeseven.ui.theme.op
 import local.animeseven.ui.theme.opSoft
 import local.animeseven.ui.theme.surface
@@ -146,6 +152,7 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
     val ctx = LocalContext.current
     val history by c.history.history.collectAsStateWithLifecycle()
     val speed by c.prefs.playbackRate.collectAsStateWithLifecycle()
+    val dl by c.prefetchStatus.statuses.collectAsStateWithLifecycle()
     val slug = detail.slug
     val raw = history[slug]
     val record = raw?.takeIf { !it.deleted }
@@ -260,6 +267,7 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
                             current = e.ep == curEp,
                             isNew = e.ep == lastEp && e.ep !in watched && e.ep != curEp,
                             progress = if (e.ep == curEp && record != null && !record.done) progressOf(record.pos, record.dur, false) else 0f,
+                            download = dl[PrefetchPlanner.key(slug, e.ep)],
                             modifier = Modifier.weight(1f),
                             onClick = { play(e.ep) },
                         )
@@ -391,6 +399,7 @@ private fun EpisodeCell(
     current: Boolean,
     isNew: Boolean,
     progress: Float,
+    download: EpStatus?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -420,6 +429,11 @@ private fun EpisodeCell(
                 Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
                     .fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(text3.copy(alpha = 0.5f)),
             )
+        }
+        when (download?.state) {
+            EpState.Done -> Icon(Icons.Filled.DownloadDone, "โหลดแล้ว", Modifier.align(Alignment.TopStart).padding(5.dp).size(12.dp), tint = ok)
+            EpState.Downloading -> Icon(Icons.Filled.Downloading, "กำลังโหลด", Modifier.align(Alignment.TopStart).padding(5.dp).size(12.dp), tint = text3)
+            else -> {}
         }
         if (isNew) {
             Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(6.dp).clip(CircleShape).background(accent))

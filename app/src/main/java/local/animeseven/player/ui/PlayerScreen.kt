@@ -1,5 +1,6 @@
 package local.animeseven.player.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -119,6 +120,9 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) ->
     var touch by remember { mutableIntStateOf(0) }
     var showEpisodes by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf<Flash?>(null) }
+
+    // locked: back only reveals the unlock button instead of leaving the player
+    BackHandler(enabled = locked) { overlay = true; touch++ }
 
     // auto-hide 3 s after the last touch while playing; stay visible while paused
     LaunchedEffect(overlay, ui.playing, touch, locked) {
