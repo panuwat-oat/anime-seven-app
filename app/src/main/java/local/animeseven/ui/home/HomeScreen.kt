@@ -152,6 +152,7 @@ fun HomeScreen(
                         items(entries, key = { it.slug }) { e ->
                             EntryRow(e, posterOf(e), labelOf(e), selected = e.slug == selected.slug, onClick = { selectedSlug = e.slug }, onSkip = onSkip, onDelete = onDelete)
                         }
+                        if (YtCatalog.all().isNotEmpty()) item { YoutubeRow(onOpenSeries) }
                     }
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(line))

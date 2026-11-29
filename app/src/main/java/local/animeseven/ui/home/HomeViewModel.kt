@@ -32,7 +32,7 @@ sealed interface WebState {
 private fun entriesOf(h: Map<String, Record>): List<Entry> =
     h.entries.filter { !it.value.deleted }
         .sortedByDescending { it.value.updated }
-        .map { Entry(it.key, it.value, seriesIdOf(it.value.seriesUrl)) }
+        .map { Entry(it.key, it.value, seriesIdOf(it.value.seriesUrl) ?: YtCatalog.idForSlug(it.key)) }
 
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val entries: StateFlow<List<Entry>> = c.history.history
