@@ -386,8 +386,7 @@ class PlayerViewModel(
 
     fun seekBy(deltaSec: Double) = seekTo(posSec() + deltaSec)
 
-    fun cycleRate() {
-        val r = nextRate(prefs.playbackRate.value)
+    fun setRate(r: Float) {
         prefs.setPlaybackRate(r)
         player.setPlaybackSpeed(r)
         _ui.update { it.copy(rate = r) }

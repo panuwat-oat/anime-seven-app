@@ -27,14 +27,6 @@ class PlayerFormatTest {
         assertEquals("2×", formatRate(2.0f))
     }
 
-    @Test fun rateCycle() {
-        assertEquals(1.25f, nextRate(1.0f), 0f)
-        assertEquals(1.75f, nextRate(1.5f), 0f)
-        assertEquals(1.0f, nextRate(2.0f), 0f)
-        assertEquals(1.5f, nextRate(1.3f), 0f)
-        assertEquals(1.0f, nextRate(3.0f), 0f)
-    }
-
     @Test fun segments() {
         val s = seekSegments(1400.0, 140.0, 180.0)
         assertEquals(0.1f, s.op!!.end, 1e-4f)

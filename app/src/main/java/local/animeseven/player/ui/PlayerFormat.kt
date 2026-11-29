@@ -1,6 +1,5 @@
 package local.animeseven.player.ui
 
-import kotlin.math.abs
 import kotlin.math.floor
 
 /** Pure helpers for the player UI (no Android) so they can be unit tested on the JVM. */
@@ -25,12 +24,6 @@ fun formatRate(rate: Float): String {
 
 val PLAYBACK_RATES = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 
-/** Next speed in the cycle after [current] (nearest known value first, wraps to 1.0). */
-fun nextRate(current: Float): Float {
-    val i = PLAYBACK_RATES.indexOfFirst { abs(it - current) < 0.01f }
-    if (i >= 0) return PLAYBACK_RATES[(i + 1) % PLAYBACK_RATES.size]
-    return PLAYBACK_RATES.firstOrNull { it > current } ?: PLAYBACK_RATES.first()
-}
 
 /** A [start, end] fraction pair (0..1) of the seek bar. */
 data class Segment(val start: Float, val end: Float)

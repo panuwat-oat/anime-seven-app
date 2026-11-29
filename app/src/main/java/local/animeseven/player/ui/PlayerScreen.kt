@@ -55,6 +55,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -91,6 +93,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import local.animeseven.ui.theme.accent
+import kotlin.math.abs
 import local.animeseven.ui.theme.accentSoft
 import local.animeseven.ui.theme.ed
 import local.animeseven.ui.theme.edSoft
@@ -120,13 +123,14 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) ->
     var touch by remember { mutableIntStateOf(0) }
     var showEpisodes by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf<Flash?>(null) }
+    var rateMenu by remember { mutableStateOf(false) }
 
     // locked: back only reveals the unlock button instead of leaving the player
     BackHandler(enabled = locked) { overlay = true; touch++ }
 
     // auto-hide 3 s after the last touch while playing; stay visible while paused
-    LaunchedEffect(overlay, ui.playing, touch, locked) {
-        if (overlay && ui.playing) {
+    LaunchedEffect(overlay, ui.playing, touch, locked, rateMenu) {
+        if (overlay && ui.playing && !rateMenu) {
             delay(3000)
             overlay = false
         }
@@ -207,6 +211,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) ->
                         ui = ui, vm = vm, onBack = onBack,
                         onLock = { locked = true; overlay = true; touch++ },
                         onEpisodes = { showEpisodes = true },
+                        rateMenu = rateMenu,
+                        onRateMenu = { rateMenu = it },
                         onTouch = { touch++ },
                     )
                 }
@@ -277,6 +283,8 @@ private fun Controls(
     onBack: () -> Unit,
     onLock: () -> Unit,
     onEpisodes: () -> Unit,
+    rateMenu: Boolean,
+    onRateMenu: (Boolean) -> Unit,
     onTouch: () -> Unit,
 ) {
     var dragFrac by remember { mutableStateOf<Float?>(null) }
@@ -306,7 +314,18 @@ private fun Controls(
                     Text(ui.subtitle, color = text2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Pillbtn(formatRate(ui.rate), Icons.Rounded.Speed, onClick = { vm.cycleRate(); onTouch() })
+            Box {
+                Pillbtn(formatRate(ui.rate), Icons.Rounded.Speed, onClick = { onRateMenu(true); onTouch() })
+                DropdownMenu(rateMenu, { onRateMenu(false); onTouch() }, containerColor = surface3) {
+                    PLAYBACK_RATES.forEach { r ->
+                        val sel = abs(r - ui.rate) < 0.01f
+                        DropdownMenuItem(
+                            text = { Text(formatRate(r), color = if (sel) accent else text, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal) },
+                            onClick = { vm.setRate(r); onRateMenu(false); onTouch() },
+                        )
+                    }
+                }
+            }
             IconBtn(Icons.Rounded.Lock, "ล็อกจอ", onClick = onLock)
             IconBtn(Icons.Rounded.VideoLibrary, "รายการตอน", onClick = { onEpisodes(); onTouch() })
         }
