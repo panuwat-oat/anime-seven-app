@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -56,7 +58,14 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
-        webChromeClient = WebChromeClient()
+        // personal app: lets us inspect the embed over adb (chrome://inspect) when YouTube misbehaves
+        WebView.setWebContentsDebuggingEnabled(true)
+        webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                Log.d(TAG, "console ${m.messageLevel()} ${m.message()} @${m.sourceId()}:${m.lineNumber()}")
+                return true
+            }
+        }
         addJavascriptInterface(Bridge(), "A")
         val html = context.assets.open("yt_player.html").bufferedReader().use { it.readText() }
         // YouTube requires embeds to identify themselves by Referer; WebView apps use https://<package>.
@@ -123,6 +132,7 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
         lastT = -1.0
         loadAt = SystemClock.elapsedRealtime()
         _ad.value = false
+        Log.d(TAG, "load $id at ${posMs / 1000.0} autoplay=$playWhenReady")
         js("ytLoad(${jsStr(id)}, ${posMs / 1000.0}, $playWhenReady)")
     }
 
@@ -180,9 +190,10 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
 
     private inner class Bridge {
         // called on a WebView binder thread → hop to main
-        @JavascriptInterface fun onReady() {}
+        @JavascriptInterface fun onReady() { Log.d(TAG, "ready") }
 
         @JavascriptInterface fun onState(s: Int) {
+            Log.d(TAG, "state $s")
             main.post {
                 ytState = s
                 if (s == 0) ended = true
@@ -196,6 +207,7 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
         }
 
         @JavascriptInterface fun onError(code: Int) {
+            Log.w(TAG, "error $code")
             main.post {
                 error = PlaybackException(describe(code), null, PlaybackException.ERROR_CODE_REMOTE_ERROR)
                 invalidateState()
@@ -204,6 +216,7 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
     }
 
     companion object {
+        private const val TAG = "A7yt"
         const val ORIGIN = "https://local.animeseven"
 
         private fun jsStr(s: String) = "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
