@@ -18,4 +18,6 @@ cp -f "$src" "$dst"
 echo "APK: $dst"
 echo
 echo "Publish with (not run):"
-printf 'gh release create v%s %s --repo panuwat-oat/anime-seven-app --title "v%s" --notes %q\n' "$version" "$dst" "$version" "$notes"
+# single-quote the notes ourselves: macOS bash 3.2 %q escapes UTF-8 (Thai) bytes
+q="'$(printf %s "$notes" | sed "s/'/'\\\\''/g")'"
+printf 'gh release create v%s %s --repo panuwat-oat/anime-seven-app --title "v%s" --notes %s\n' "$version" "$dst" "$version" "$q"
