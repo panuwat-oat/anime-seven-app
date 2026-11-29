@@ -1,0 +1,713 @@
+package local.animeseven.player.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.delay
+import local.animeseven.ui.theme.accent
+import local.animeseven.ui.theme.accentSoft
+import local.animeseven.ui.theme.ed
+import local.animeseven.ui.theme.edSoft
+import local.animeseven.ui.theme.err
+import local.animeseven.ui.theme.errSoft
+import local.animeseven.ui.theme.line
+import local.animeseven.ui.theme.lineStrong
+import local.animeseven.ui.theme.ok
+import local.animeseven.ui.theme.op
+import local.animeseven.ui.theme.opSoft
+import local.animeseven.ui.theme.surface2
+import local.animeseven.ui.theme.surface3
+import local.animeseven.ui.theme.text
+import local.animeseven.ui.theme.text2
+import local.animeseven.ui.theme.text3
+import kotlin.math.ceil
+
+private val Chrome = Color.Black.copy(alpha = 0.55f)
+private val LoadingBg = Color(0xFF050506)
+
+@Composable
+fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+    val ui by vm.ui.collectAsState()
+
+    var overlay by remember { mutableStateOf(true) }
+    var locked by remember { mutableStateOf(false) }
+    var touch by remember { mutableIntStateOf(0) }
+    var showEpisodes by remember { mutableStateOf(false) }
+    var flash by remember { mutableStateOf<Flash?>(null) }
+
+    // auto-hide 3 s after the last touch while playing; stay visible while paused
+    LaunchedEffect(overlay, ui.playing, touch, locked) {
+        if (overlay && ui.playing) {
+            delay(3000)
+            overlay = false
+        }
+    }
+    LaunchedEffect(flash) {
+        if (flash != null) {
+            delay(650)
+            flash = null
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    keepScreenOn = true
+                    player = vm.player
+                }
+            },
+        )
+
+        when (ui.phase) {
+            Phase.Loading -> LoadingState(ui, onBack)
+            Phase.Error -> ErrorState(ui, onBack, onRetry = vm::retry, onWeb = { onOpenWeb(ui.pageUrl) })
+            Phase.Ready -> {
+                // gesture layer
+                Box(
+                    Modifier.fillMaxSize().pointerInput(locked) {
+                        detectTapGestures(
+                            onTap = {
+                                overlay = !overlay
+                                touch++
+                            },
+                            onDoubleTap = { o ->
+                                if (locked) return@detectTapGestures
+                                val third = o.x / size.width
+                                when {
+                                    third < 1f / 3f -> { vm.seekBy(-10.0); flash = Flash(false, System.nanoTime()) }
+                                    third > 2f / 3f -> { vm.seekBy(10.0); flash = Flash(true, System.nanoTime()) }
+                                    else -> vm.togglePlay()
+                                }
+                            },
+                        )
+                    },
+                )
+
+                if (ui.buffering) {
+                    CircularProgressIndicator(
+                        Modifier.align(Alignment.Center).size(48.dp),
+                        color = Color.White, strokeWidth = 3.dp,
+                    )
+                }
+
+                flash?.let { SeekFlash(it) }
+
+                // thin progress line when overlay hidden
+                if (!(overlay && !locked)) {
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp)
+                            .background(Color.White.copy(alpha = 0.15f)),
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth(fraction(ui.posSec, ui.durSec)).fillMaxHeight().background(accent),
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = overlay && !locked,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    Controls(
+                        ui = ui, vm = vm, onBack = onBack,
+                        onLock = { locked = true; overlay = true; touch++ },
+                        onEpisodes = { showEpisodes = true },
+                        onTouch = { touch++ },
+                    )
+                }
+
+                if (locked) {
+                    AnimatedVisibility(
+                        visible = overlay,
+                        modifier = Modifier.align(Alignment.CenterStart),
+                        enter = fadeIn(), exit = fadeOut(),
+                    ) {
+                        Box(
+                            Modifier.padding(safeInsets(start = 16.dp)).size(56.dp).clip(CircleShape)
+                                .background(Chrome).border(1.dp, lineStrong, CircleShape)
+                                .clickable { locked = false; touch++ },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.LockOpen, "ปลดล็อก", tint = text, modifier = Modifier.size(26.dp)) }
+                    }
+                }
+
+                ui.pill?.let { p ->
+                    SkipPill(p, Modifier.align(Alignment.TopCenter), onAction = { vm.onPillAction(p) })
+                }
+
+                ui.upNext?.let { u ->
+                    UpNextCard(
+                        u, Modifier.align(Alignment.BottomEnd),
+                        onCredits = vm::cancelUpNext, onPlayNow = vm::playUpNextNow,
+                    )
+                }
+
+                if (showEpisodes) {
+                    EpisodeSheet(
+                        ui = ui,
+                        onDismiss = { showEpisodes = false },
+                        onPick = { showEpisodes = false; vm.switchTo(it) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun safeInsets(
+    start: androidx.compose.ui.unit.Dp = 0.dp,
+    top: androidx.compose.ui.unit.Dp = 0.dp,
+    end: androidx.compose.ui.unit.Dp = 0.dp,
+    bottom: androidx.compose.ui.unit.Dp = 0.dp,
+): PaddingValues {
+    val sd = WindowInsets.safeDrawing.asPaddingValues()
+    val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
+    return PaddingValues(
+        start = sd.calculateStartPadding(dir) + start,
+        top = sd.calculateTopPadding() + top,
+        end = sd.calculateEndPadding(dir) + end,
+        bottom = sd.calculateBottomPadding() + bottom,
+    )
+}
+
+// ------------------------------------------------------------------ controls overlay (3a)
+
+private data class Flash(val forward: Boolean, val id: Long)
+
+@Composable
+private fun Controls(
+    ui: UiState,
+    vm: PlayerViewModel,
+    onBack: () -> Unit,
+    onLock: () -> Unit,
+    onEpisodes: () -> Unit,
+    onTouch: () -> Unit,
+) {
+    var dragFrac by remember { mutableStateOf<Float?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(110.dp)
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent))),
+        )
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))),
+        )
+
+        // top bar
+        Row(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(safeInsets(start = 8.dp, top = 4.dp, end = 8.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
+            Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                Text(
+                    "${ui.seriesTitle} · ตอนที่ ${ui.ep}",
+                    color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (ui.subtitle.isNotBlank()) {
+                    Text(ui.subtitle, color = text2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Pillbtn(formatRate(ui.rate), Icons.Rounded.Speed, onClick = { vm.cycleRate(); onTouch() })
+            IconBtn(Icons.Rounded.Lock, "ล็อกจอ", onClick = onLock)
+            IconBtn(Icons.Rounded.VideoLibrary, "รายการตอน", onClick = { onEpisodes(); onTouch() })
+        }
+
+        // centre
+        Row(
+            Modifier.align(Alignment.Center),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            IconBtn(Icons.Rounded.SkipPrevious, "ตอนก่อน", size = 52.dp, enabled = ui.prevEp != null,
+                onClick = { vm.prev() })
+            IconBtn(Icons.Rounded.Replay10, "ย้อน 10 วิ", size = 52.dp, onClick = { vm.seekBy(-10.0); onTouch() })
+            Box(
+                Modifier.size(72.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
+                    .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                    .clickable { vm.togglePlay(); onTouch() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (ui.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (ui.playing) "หยุด" else "เล่น", tint = Color.White, modifier = Modifier.size(40.dp),
+                )
+            }
+            IconBtn(Icons.Rounded.Forward10, "ข้าม 10 วิ", size = 52.dp, onClick = { vm.seekBy(10.0); onTouch() })
+            IconBtn(Icons.Rounded.SkipNext, "ตอนถัดไป", size = 52.dp, enabled = ui.nextEp != null,
+                onClick = { vm.next() })
+        }
+
+        // bottom
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(safeInsets(start = 20.dp, end = 20.dp, bottom = 6.dp)),
+        ) {
+            val shownPos = dragFrac?.let { it * ui.durSec } ?: ui.posSec
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatTime(shownPos), color = text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(formatRemaining(shownPos, ui.durSec), color = text2, fontSize = 12.sp)
+            }
+            SeekBar(
+                pos = ui.posSec, dur = ui.durSec, buffered = ui.bufferedSec,
+                segments = seekSegments(ui.durSec, ui.introEnd, ui.outroSkip),
+                dragFrac = dragFrac,
+                onDrag = { dragFrac = it; onTouch() },
+                onSeek = { vm.seekTo(it); dragFrac = null; onTouch() },
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Pillbtn("OP จบ", Icons.Rounded.ContentCut, bg = opSoft, fg = op, border = op.copy(alpha = 0.4f),
+                    onClick = { vm.markOpEnd(); onTouch() })
+                Pillbtn("ED เริ่ม", Icons.Rounded.ContentCut, bg = edSoft, fg = ed, border = ed.copy(alpha = 0.4f),
+                    onClick = { vm.markEdStart(); onTouch() })
+                Spacer(Modifier.weight(1f))
+                Pillbtn("+85 วิ", null, onClick = { vm.seekBy(85.0); onTouch() })
+                Pillbtn("ตอนถัดไป", Icons.Rounded.SkipNext, enabled = ui.nextEp != null, onClick = { vm.next() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun IconBtn(
+    icon: ImageVector,
+    desc: String,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 48.dp,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier.size(size).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, desc, tint = if (enabled) Color.White else Color.White.copy(alpha = 0.3f), modifier = Modifier.size(26.dp))
+    }
+}
+
+/** Visible pill is 36dp tall inside a 48dp touch box. */
+@Composable
+private fun Pillbtn(
+    label: String,
+    icon: ImageVector?,
+    modifier: Modifier = Modifier,
+    bg: Color = Color.White.copy(alpha = 0.14f),
+    fg: Color = Color.White,
+    border: Color = Color.White.copy(alpha = 0.18f),
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (enabled) bg else bg.copy(alpha = 0.06f))
+                .border(1.dp, if (enabled) border else Color.Transparent, RoundedCornerShape(18.dp))
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (icon != null) Icon(icon, null, tint = if (enabled) fg else fg.copy(alpha = 0.35f), modifier = Modifier.size(16.dp))
+            Text(label, color = if (enabled) fg else fg.copy(alpha = 0.35f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+// ------------------------------------------------------------------ seek bar
+
+@Composable
+private fun SeekBar(
+    pos: Double,
+    dur: Double,
+    buffered: Double,
+    segments: SeekSegments,
+    dragFrac: Float?,
+    onDrag: (Float) -> Unit,
+    onSeek: (Double) -> Unit,
+) {
+    val density = LocalDensity.current
+    val padPx = with(density) { 10.dp.toPx() }
+    val curDur by rememberUpdatedState(dur)
+    val curOnDrag by rememberUpdatedState(onDrag)
+    val curOnSeek by rememberUpdatedState(onSeek)
+    var lastFrac by remember { mutableStateOf(0f) }
+
+    Box(
+        Modifier.fillMaxWidth().height(48.dp)
+            .pointerInput(Unit) {
+                fun fracAt(x: Float): Float {
+                    val w = (size.width - 2 * padPx).coerceAtLeast(1f)
+                    return ((x - padPx) / w).coerceIn(0f, 1f)
+                }
+                detectTapGestures(onTap = { o -> if (curDur > 0) curOnSeek(fracAt(o.x) * curDur) })
+            }
+            .pointerInput(Unit) {
+                fun fracAt(x: Float): Float {
+                    val w = (size.width - 2 * padPx).coerceAtLeast(1f)
+                    return ((x - padPx) / w).coerceIn(0f, 1f)
+                }
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> lastFrac = fracAt(o.x); curOnDrag(lastFrac) },
+                    onDragEnd = { if (curDur > 0) curOnSeek(lastFrac * curDur) },
+                    onDragCancel = { if (curDur > 0) curOnSeek(lastFrac * curDur) },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        lastFrac = fracAt(change.position.x)
+                        curOnDrag(lastFrac)
+                    },
+                )
+            },
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val w = size.width - 2 * padPx
+            val cy = size.height / 2f - 4.dp.toPx()
+            val railH = 4.dp.toPx()
+            val r = railH / 2
+            fun x(f: Float) = padPx + w * f
+            // rail
+            drawRoundRect(Color.White.copy(alpha = 0.25f), Offset(padPx, cy - r), Size(w, railH), androidx.compose.ui.geometry.CornerRadius(r))
+            // buffered
+            val bf = fraction(buffered, dur)
+            if (bf > 0f) drawRoundRect(Color.White.copy(alpha = 0.4f), Offset(padPx, cy - r), Size(w * bf, railH), androidx.compose.ui.geometry.CornerRadius(r))
+            // progress
+            val pf = dragFrac ?: fraction(pos, dur)
+            drawRoundRect(accent, Offset(padPx, cy - r), Size(w * pf, railH), androidx.compose.ui.geometry.CornerRadius(r))
+            // OP / ED segments under the line
+            val segY = cy + r + 5.dp.toPx()
+            val segH = 3.dp.toPx()
+            segments.op?.let {
+                drawRoundRect(op, Offset(x(it.start), segY), Size(w * (it.end - it.start), segH), androidx.compose.ui.geometry.CornerRadius(segH / 2))
+            }
+            segments.ed?.let {
+                drawRoundRect(ed, Offset(x(it.start), segY), Size(w * (it.end - it.start), segH), androidx.compose.ui.geometry.CornerRadius(segH / 2))
+            }
+            // thumb
+            val tr = (if (dragFrac != null) 9.dp else 7.dp).toPx()
+            drawCircle(Color.White, tr, Offset(x(pf), cy))
+            drawCircle(accent, tr - 3.dp.toPx(), Offset(x(pf), cy))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ pills / flash / up-next
+
+@Composable
+private fun BoxScope.SeekFlash(f: Flash) {
+    Box(
+        Modifier.align(if (f.forward) Alignment.CenterEnd else Alignment.CenterStart)
+            .padding(horizontal = 56.dp).size(88.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(if (f.forward) Icons.Rounded.Forward10 else Icons.Rounded.Replay10, null, tint = Color.White, modifier = Modifier.size(30.dp))
+            Text(if (f.forward) "+10 วิ" else "−10 วิ", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit) {
+    Row(
+        modifier.padding(safeInsets(top = 14.dp)).clip(RoundedCornerShape(28.dp))
+            .background(Color(0xE60C0C0D)).border(1.dp, lineStrong, RoundedCornerShape(28.dp))
+            .padding(start = 16.dp, end = if (p.action != null) 6.dp else 16.dp)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Rounded.ContentCut, null, tint = op, modifier = Modifier.size(18.dp))
+        Text(p.text, color = text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        if (p.action != null) {
+            Box(
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onAction)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("ย้อนกลับ", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+@Composable
+private fun UpNextCard(u: UpNext, modifier: Modifier, onCredits: () -> Unit, onPlayNow: () -> Unit) {
+    val secs = ceil((1f - u.progress) * (PlayerViewModel.UP_NEXT_MS / 1000f)).toInt().coerceAtLeast(1)
+    Row(
+        modifier.padding(safeInsets(end = 20.dp, bottom = 28.dp)).widthIn(max = 380.dp)
+            .clip(RoundedCornerShape(16.dp)).background(Color(0xF00C0C0D))
+            .border(1.dp, lineStrong, RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val sw = 3.dp.toPx()
+                val inset = sw / 2
+                val s = Size(size.width - sw, size.height - sw)
+                drawArc(Color.White.copy(alpha = 0.25f), 0f, 360f, false, Offset(inset, inset), s, style = Stroke(sw))
+                drawArc(Color.White, -90f, 360f * (1f - u.progress), false, Offset(inset, inset), s,
+                    style = Stroke(sw, cap = StrokeCap.Round))
+            }
+            Text("$secs", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.weight(1f, fill = false)) {
+            Text("ตอนถัดไปใน $secs วิ", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("ตอนที่ ${u.ep}", color = text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("ข้าม ED + ตัวอย่างตอนหน้า", color = text3, fontSize = 12.sp)
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BtnLabel("ดูเครดิต", null, filled = false, onClick = onCredits)
+                BtnLabel("เล่นเลย", Icons.Rounded.PlayArrow, filled = true, onClick = onPlayNow)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BtnLabel(label: String, icon: ImageVector?, filled: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (filled) accent else surface3)
+            .border(1.dp, if (filled) accent else lineStrong, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+// ------------------------------------------------------------------ episode list
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EpisodeSheet(ui: UiState, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val eps = ui.episodes
+    val list = rememberLazyListState()
+    LaunchedEffect(Unit) {
+        val i = eps.indexOfFirst { it.ep == ui.ep }
+        if (i > 0) list.scrollToItem((i - 2).coerceAtLeast(0))
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = surface2) {
+        Text(
+            "รายการตอน · ${ui.seriesTitle}", color = text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), state = list) {
+            items(eps, key = { it.ep }) { e ->
+                val cur = e.ep == ui.ep
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onPick(e.ep) }
+                        .background(if (cur) accentSoft else Color.Transparent).padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "ตอนที่ ${e.ep}", color = if (cur) accent else text, fontSize = 15.sp,
+                        fontWeight = if (cur) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f),
+                    )
+                    if (cur) Icon(Icons.Rounded.PlayArrow, "กำลังเล่น", tint = accent, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ loading (3d) / error (3e)
+
+@Composable
+private fun TopBackBar(ui: UiState, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(safeInsets(start = 8.dp, top = 4.dp, end = 8.dp)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
+        Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+            if (ui.seriesTitle.isNotBlank()) {
+                Text("${ui.seriesTitle} · ตอนที่ ${ui.ep}", color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (ui.subtitle.isNotBlank()) Text(ui.subtitle, color = text2, fontSize = 12.sp, maxLines = 1)
+            } else {
+                Text("ตอนที่ ${ui.ep}", color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadingState(ui: UiState, onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(LoadingBg).pointerInput(Unit) {}) {
+        TopBackBar(ui, onBack, Modifier.align(Alignment.TopCenter))
+        Column(
+            Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            CircularProgressIndicator(color = accent, strokeWidth = 3.dp, modifier = Modifier.size(40.dp))
+            Text("กำลังเตรียมตอนที่ ${ui.ep}…", color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Step("เปิดหน้าตอน", ui.loadStep, 0)
+                Step("หาลิงก์วิดีโอจากตัวเล่นที่ 1", ui.loadStep, 1)
+                Step(ui.startLabel.ifBlank { "เริ่มเล่น" }, ui.loadStep, 2)
+            }
+        }
+    }
+}
+
+/** State: index < current = done, == current = in progress, > current = waiting. */
+@Composable
+private fun Step(label: String, current: Int, index: Int) {
+    val done = current > index
+    val now = current == index
+    val color = when {
+        done -> ok
+        now -> text
+        else -> text3
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+            when {
+                done -> Icon(Icons.Rounded.Check, null, tint = ok, modifier = Modifier.size(18.dp))
+                now -> CircularProgressIndicator(color = text, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                else -> Box(Modifier.size(6.dp).clip(CircleShape).background(line))
+            }
+        }
+        Text(label, color = color, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun ErrorState(ui: UiState, onBack: () -> Unit, onRetry: () -> Unit, onWeb: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(LoadingBg).pointerInput(Unit) {}) {
+        TopBackBar(ui, onBack, Modifier.align(Alignment.TopCenter))
+        Column(
+            Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier.size(56.dp).clip(CircleShape).background(errSoft),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.ErrorOutline, null, tint = err, modifier = Modifier.size(28.dp)) }
+            Text("เล่นตอนนี้ไม่ได้", color = text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(ui.errorText, color = text2, fontSize = 13.sp, modifier = Modifier.widthIn(max = 420.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ErrBtn("ลองใหม่", Icons.Rounded.Refresh, filled = true, onClick = onRetry)
+                ErrBtn("เปิดในหน้าเว็บ", Icons.Rounded.Public, filled = false, onClick = onWeb)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrBtn(label: String, icon: ImageVector, filled: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (filled) accent else Color.Transparent)
+            .border(1.dp, if (filled) accent else lineStrong, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}

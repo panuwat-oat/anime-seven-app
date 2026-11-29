@@ -1,0 +1,298 @@
+package local.animeseven.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import local.animeseven.container
+import local.animeseven.sync.SyncState
+import local.animeseven.ui.components.AppChip
+import local.animeseven.ui.components.TopBar
+import local.animeseven.ui.theme.accent
+import local.animeseven.ui.theme.accentSoft
+import local.animeseven.ui.theme.err
+import local.animeseven.ui.theme.line
+import local.animeseven.ui.theme.lineStrong
+import local.animeseven.ui.theme.ok
+import local.animeseven.ui.theme.okSoft
+import local.animeseven.ui.theme.surface
+import local.animeseven.ui.theme.surface2
+import local.animeseven.ui.theme.surface3
+import local.animeseven.ui.theme.text
+import local.animeseven.ui.theme.text2
+import local.animeseven.ui.theme.text3
+import local.animeseven.update.UpdateSettingsRow
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun SettingsScreen() {
+    val c = LocalContext.current.container
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val sync by c.gist.state.collectAsStateWithLifecycle()
+    val history by c.history.history.collectAsStateWithLifecycle()
+    val autoNext by c.prefs.autoNext.collectAsStateWithLifecycle()
+    val rate by c.prefs.playbackRate.collectAsStateWithLifecycle()
+    val landscape by c.prefs.forceLandscape.collectAsStateWithLifecycle()
+    val cacheGb by c.prefs.cacheLimitGb.collectAsStateWithLifecycle()
+    var showConnect by remember { mutableStateOf(false) }
+    var showClear by remember { mutableStateOf(false) }
+
+    val connected = sync !is SyncState.Off
+    val liveCount = history.values.count { !it.deleted }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar("ตั้งค่า")
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            // Self-update row (owned by update/). Renders nothing when there is no update.
+            Box(Modifier.padding(horizontal = 16.dp)) { UpdateSettingsRow() }
+
+            GroupTitle("ซิงก์ประวัติข้ามเครื่อง")
+            Group {
+                Cell(
+                    icon = if (connected) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
+                    iconBg = if (connected) okSoft else surface3,
+                    iconTint = if (connected) ok else text2,
+                    title = "GitHub Gist",
+                    subtitle = when (val s = sync) {
+                        is SyncState.Off -> "ยังไม่เชื่อม"
+                        is SyncState.Syncing -> "กำลังซิงก์…"
+                        is SyncState.Error -> "ซิงก์ไม่สำเร็จ"
+                        is SyncState.Idle ->
+                            if (s.lastSyncMs > 0) "ซิงก์ล่าสุด ${hhmm(s.lastSyncMs)} · $liveCount เรื่อง" else "เชื่อมแล้ว · $liveCount เรื่อง"
+                    },
+                    onClick = { showConnect = true },
+                    trailing = { Chevron() },
+                )
+                Cell(
+                    icon = Icons.Outlined.Refresh,
+                    title = "ซิงก์ตอนนี้",
+                    subtitle = "ปกติดึงเองตอนเปิดแอป / จบตอน",
+                    enabled = connected && sync !is SyncState.Syncing,
+                    last = true,
+                    onClick = {
+                        scope.launch {
+                            try {
+                                c.gist.push()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                // shown through gist.state
+                            }
+                        }
+                    },
+                )
+            }
+
+            GroupTitle("การเล่น")
+            Group {
+                Cell(
+                    icon = Icons.Outlined.SkipNext,
+                    title = "เล่นตอนถัดไปอัตโนมัติ",
+                    subtitle = "นับถอยหลัง 3 วิ ตอนถึง ED",
+                    trailing = { AppSwitch(autoNext) { c.prefs.setAutoNext(it) } },
+                    onClick = { c.prefs.setAutoNext(!autoNext) },
+                )
+                Cell(
+                    icon = Icons.Outlined.Speed,
+                    title = "ความเร็วเริ่มต้น",
+                    subtitle = "จำค่าที่ใช้ล่าสุดเอง",
+                    trailing = { Text(fmtRate(rate), color = text2, fontSize = 13.5.sp) },
+                )
+                Cell(
+                    icon = Icons.Outlined.ScreenRotation,
+                    title = "บังคับแนวนอนตอนเล่น",
+                    subtitle = "หมุนเองแม้ปิด auto-rotate",
+                    last = true,
+                    trailing = { AppSwitch(landscape) { c.prefs.setForceLandscape(it) } },
+                    onClick = { c.prefs.setForceLandscape(!landscape) },
+                )
+            }
+
+            GroupTitle("พื้นที่เก็บวิดีโอ")
+            Group {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        IconBox(Icons.Outlined.Storage, surface3, text2)
+                        Column(Modifier.weight(1f)) {
+                            Text("จำกัดที่ $cacheGb GB", color = text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                            Text("มีผลเมื่อเปิดแอปใหม่", color = text3, fontSize = 12.5.sp)
+                        }
+                    }
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(10, 25, 50).forEach { gb ->
+                            val on = gb == cacheGb
+                            AppChip(
+                                "$gb GB",
+                                container = if (on) accentSoft else surface3,
+                                content = if (on) accent else text2,
+                                border = if (on) accent else null,
+                                onClick = { c.prefs.setCacheLimitGb(gb) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            GroupTitle("ข้อมูล")
+            Group {
+                Cell(
+                    icon = Icons.Outlined.History,
+                    title = "ล้างประวัติในเครื่องนี้",
+                    subtitle = "ไม่ลบจาก gist",
+                    last = true,
+                    onClick = { showClear = true },
+                    trailing = { Chevron() },
+                )
+            }
+        }
+    }
+
+    if (showConnect) ConnectSheet(onDismiss = { showConnect = false })
+
+    if (showClear) {
+        AlertDialog(
+            onDismissRequest = { showClear = false },
+            containerColor = surface2,
+            title = { Text("ล้างประวัติในเครื่องนี้?", color = text, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "ลบประวัติการดูทั้งหมดในเครื่องนี้ ไม่ลบจาก gist — ถ้าเชื่อมซิงก์ไว้ ประวัติอาจถูกดึงกลับมาตอนซิงก์ครั้งถัดไป",
+                    color = text2, fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    c.history.replaceAll(emptyMap())
+                    showClear = false
+                }) { Text("ล้างประวัติ", color = err, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { TextButton({ showClear = false }) { Text("ยกเลิก", color = text2) } },
+        )
+    }
+}
+
+private fun hhmm(ms: Long): String = SimpleDateFormat("HH:mm", Locale.US).format(Date(ms))
+
+private fun fmtRate(v: Float): String = DecimalFormat("0.##", DecimalFormatSymbols(Locale.US)).format(v) + "×"
+
+@Composable
+private fun GroupTitle(title: String) {
+    Text(
+        title, color = text3, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun Group(content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp).fillMaxWidth().clip(shape).background(surface).border(1.dp, line, shape)) {
+        content()
+    }
+}
+
+@Composable
+private fun IconBox(icon: ImageVector, bg: Color, tint: Color) {
+    Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(bg), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(18.dp), tint = tint)
+    }
+}
+
+@Composable
+private fun Chevron() {
+    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = text3)
+}
+
+@Composable
+private fun Cell(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    iconBg: Color = surface3,
+    iconTint: Color = text2,
+    enabled: Boolean = true,
+    last: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable () -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        IconBox(icon, iconBg, iconTint)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = if (enabled) text else text3, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = text3, fontSize = 12.5.sp)
+        }
+        trailing()
+    }
+    if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+}
+
+@Composable
+private fun AppSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = accent,
+            checkedBorderColor = accent,
+            uncheckedThumbColor = text3,
+            uncheckedTrackColor = surface3,
+            uncheckedBorderColor = lineStrong,
+        ),
+    )
+}

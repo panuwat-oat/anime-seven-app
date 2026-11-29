@@ -1,0 +1,109 @@
+package local.animeseven.player.ui
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.media3.common.util.UnstableApi
+import androidx.window.layout.WindowMetricsCalculator
+import local.animeseven.container
+import local.animeseven.ui.theme.AnimeSevenTheme
+import kotlin.math.max
+import kotlin.math.min
+
+/** Full-screen landscape player. Start with [intent]. */
+@UnstableApi
+class PlayerActivity : ComponentActivity() {
+    private val vm: PlayerViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                PlayerViewModel(
+                    application,
+                    slug = intent.getStringExtra(EXTRA_SLUG).orEmpty(),
+                    seriesId = intent.getIntExtra(EXTRA_SERIES_ID, 0),
+                    startEp = intent.getIntExtra(EXTRA_EP, 1),
+                )
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.also {
+                it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        applyOrientation()
+        hideSystemBars()
+
+        setContent {
+            AnimeSevenTheme {
+                PlayerScreen(
+                    vm = vm,
+                    onBack = { finish() },
+                    onOpenWeb = { url ->
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (_: Exception) {
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    /** Landscape unless the user turned it off or the screen is nearly square (unfolded foldable). */
+    private fun applyOrientation() {
+        val b = WindowMetricsCalculator.getOrCreate().computeMaximumWindowMetrics(this).bounds
+        val w = b.width().toFloat()
+        val h = b.height().toFloat()
+        val aspect = if (min(w, h) > 0f) max(w, h) / min(w, h) else 2f
+        val force = container.prefs.forceLandscape.value && aspect >= 1.3f
+        requestedOrientation =
+            if (force) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    override fun onStop() {
+        vm.onLeave()
+        super.onStop()
+    }
+
+    companion object {
+        const val EXTRA_SLUG = "slug"
+        const val EXTRA_SERIES_ID = "seriesId"
+        const val EXTRA_EP = "ep"
+
+        /** seriesId = anime-seven series id (`/3113/`), ep = episode number to play. */
+        fun intent(context: Context, slug: String, seriesId: Int, ep: Int): Intent =
+            Intent(context, PlayerActivity::class.java)
+                .putExtra(EXTRA_SLUG, slug).putExtra(EXTRA_SERIES_ID, seriesId).putExtra(EXTRA_EP, ep)
+    }
+}

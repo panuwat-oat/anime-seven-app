@@ -1,0 +1,474 @@
+package local.animeseven.player.ui
+
+import android.app.Application
+import android.os.SystemClock
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import local.animeseven.container
+import local.animeseven.data.AnimeSevenException
+import local.animeseven.data.Episode
+import local.animeseven.data.ErrorKind
+import local.animeseven.data.SeriesDetail
+import local.animeseven.data.VideoSource
+import local.animeseven.player.PlayerFactory
+import local.animeseven.player.SkipController
+import local.animeseven.sync.num
+import kotlin.math.floor
+
+enum class Phase { Loading, Ready, Error }
+
+enum class PillAction { UndoSkip }
+
+/** Top-center transient message (skip-OP toast, "saved" confirmations). */
+data class Pill(val id: Long, val text: String, val action: PillAction? = null)
+
+/** Up-next card: [progress] = elapsed fraction (0..1) of the 3 s countdown. */
+data class UpNext(val ep: Int, val progress: Float)
+
+data class UiState(
+    val phase: Phase = Phase.Loading,
+    /** 0 = opening page, 1 = finding video link, 2 = starting playback. */
+    val loadStep: Int = 0,
+    val seriesTitle: String = "",
+    val subtitle: String = "",
+    val ep: Int = 0,
+    val episodes: List<Episode> = emptyList(),
+    val prevEp: Int? = null,
+    val nextEp: Int? = null,
+    val startLabel: String = "",
+    val pageUrl: String = "",
+    val errorText: String = "",
+    val playing: Boolean = false,
+    val buffering: Boolean = false,
+    val posSec: Double = 0.0,
+    val durSec: Double = 0.0,
+    val bufferedSec: Double = 0.0,
+    val rate: Float = 1f,
+    val introEnd: Double = 0.0,
+    val outroSkip: Double = 0.0,
+    val pill: Pill? = null,
+    val upNext: UpNext? = null,
+)
+
+@UnstableApi
+class PlayerViewModel(
+    app: Application,
+    private val slug: String,
+    private val seriesId: Int,
+    startEp: Int,
+) : AndroidViewModel(app) {
+    private val container = app.container
+    private val history = container.history
+    private val prefs = container.prefs
+    private val client = container.client
+
+    val player: ExoPlayer = PlayerFactory.create(app, container.okHttp, container.mediaCache)
+
+    private val _ui = MutableStateFlow(UiState(ep = startEp, rate = prefs.playbackRate.value))
+    val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    private val skip = SkipController(0.0, 0.0, 0.0, 0.0)
+    private var series: SeriesDetail? = null
+    private var eps: List<Episode> = emptyList()
+
+    private var loadJob: Job? = null
+    private var upNextJob: Job? = null
+    private var pillJob: Job? = null
+    private var pillSeq = 0L
+    private var lastSaveAt = 0L
+
+    private var prefetchEp: Int? = null
+    private var prefetchJob: Deferred<VideoSource?>? = null
+
+    private val listener = object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) {
+            when (state) {
+                Player.STATE_READY -> {
+                    _ui.update { it.copy(buffering = false, phase = if (it.phase == Phase.Loading) Phase.Ready else it.phase) }
+                    prefetchNext()
+                }
+                Player.STATE_BUFFERING -> _ui.update { it.copy(buffering = true) }
+                Player.STATE_ENDED -> onEnded()
+                else -> Unit
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _ui.update { it.copy(playing = isPlaying) }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            saveProgress(false)
+            fail(describePlayerError(error))
+        }
+    }
+
+    init {
+        player.setPlaybackSpeed(prefs.playbackRate.value)
+        player.addListener(listener)
+        viewModelScope.launch {
+            while (isActive) {
+                delay(500)
+                tick()
+            }
+        }
+        load(startEp)
+    }
+
+    // ---------------------------------------------------------------- loading
+
+    private fun load(ep: Int) {
+        loadJob?.cancel()
+        cancelUpNext()
+        player.stop()
+        _ui.update {
+            it.copy(
+                phase = Phase.Loading, loadStep = 0, ep = ep, errorText = "", pill = null,
+                posSec = 0.0, durSec = 0.0, bufferedSec = 0.0, playing = false, buffering = false,
+                startLabel = "",
+            )
+        }
+        loadJob = viewModelScope.launch {
+            try {
+                val s = series ?: client.series(seriesId).also {
+                    series = it
+                    eps = it.episodes.sortedBy { e -> e.ep }
+                }
+                val episode = eps.firstOrNull { it.ep == ep }
+                    ?: throw AnimeSevenException(ErrorKind.NotFound, "ไม่พบตอนที่ $ep")
+                val sortedNums = eps.map { it.ep }
+                val prevN = neighbourEp(sortedNums, ep, false)
+                val nextN = neighbourEp(sortedNums, ep, true)
+                val nextEpisode = eps.firstOrNull { it.ep == nextN }
+
+                // resume / skip values (userscript startEp)
+                val prev = history.history.value[slug]?.takeIf { !it.deleted }
+                val sameEp = prev != null && prev.ep == ep
+                val resume = if (sameEp && !prev.done) prev.pos else 0.0
+                val st = history.skipFor(slug)
+                history.update(
+                    slug,
+                    mapOf(
+                        "title" to JsonPrimitive(s.title),
+                        "seriesUrl" to JsonPrimitive("https://www.anime-seven.com/${s.id}/"),
+                        "ep" to num(ep),
+                        "url" to JsonPrimitive(episode.url),
+                        "pos" to num(floor(resume)),
+                        "dur" to num(if (sameEp) prev.dur else 0.0),
+                        "done" to JsonPrimitive(false),
+                        "nextUrl" to (nextEpisode?.url?.let { JsonPrimitive(it) } ?: JsonNull),
+                    ),
+                )
+                val titleParts = splitTitle(s.title)
+                val subtitle = listOf(
+                    titleParts.second,
+                    if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+                val startSec = if (resume > st.introEnd) resume else 0.0
+                val label = when {
+                    startSec > 0 -> "เริ่มเล่นที่ ${formatTime(startSec)}"
+                    st.introEnd > 0 -> "เริ่มเล่นที่ ${formatTime(st.introEnd)} (ข้าม OP)"
+                    else -> "เริ่มเล่น"
+                }
+                _ui.update {
+                    it.copy(
+                        loadStep = 1, seriesTitle = titleParts.first, subtitle = subtitle, episodes = eps, prevEp = prevN, nextEp = nextN,
+                        pageUrl = episode.url, introEnd = st.introEnd, outroSkip = st.outroSkip, startLabel = label,
+                    )
+                }
+
+                val src = takePrefetch(ep) ?: client.videoSource(episode.playId)
+                _ui.update { it.copy(loadStep = 2) }
+
+                skip.reset(0.0, st.introEnd, st.outroSkip, resume)
+                lastSaveAt = SystemClock.elapsedRealtime()
+                player.setMediaItem(
+                    PlayerFactory.mediaItem(src.manifestUrl, "${s.title} · ตอนที่ $ep", episode.playId.toString()),
+                    (startSec * 1000).toLong(),
+                )
+                player.setPlaybackSpeed(prefs.playbackRate.value)
+                player.prepare()
+                player.playWhenReady = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AnimeSevenException) {
+                fail(
+                    when (e.kind) {
+                        ErrorKind.Network -> "ไม่มีเน็ต หรือเว็บไม่ตอบ"
+                        ErrorKind.Blocked -> "เว็บโดน Cloudflare บล็อก หรือลิงก์โดนปฏิเสธ"
+                        ErrorKind.NotFound -> "หาลิงก์วิดีโอจากตัวเล่นที่ 1 ไม่เจอ (เว็บอาจเปลี่ยน หรือโดน Cloudflare บล็อก)"
+                        ErrorKind.Parse -> "อ่านหน้าเว็บไม่ได้ (เว็บอาจเปลี่ยนโครงหน้า)"
+                    },
+                )
+            } catch (e: Exception) {
+                fail(e.message ?: "เกิดข้อผิดพลาดที่ไม่คาดคิด")
+            }
+        }
+    }
+
+    private fun fail(text: String) {
+        _ui.update { it.copy(phase = Phase.Error, errorText = text, playing = false, buffering = false, upNext = null) }
+    }
+
+    /** Resolve ep+1's video link in the background so switching is instant. */
+    private fun prefetchNext() {
+        val n = _ui.value.nextEp ?: return
+        if (prefetchEp == n) return
+        val episode = eps.firstOrNull { it.ep == n } ?: return
+        prefetchEp = n
+        prefetchJob = viewModelScope.async {
+            try {
+                client.videoSource(episode.playId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
+    private suspend fun takePrefetch(ep: Int): VideoSource? {
+        if (prefetchEp != ep) return null
+        val job = prefetchJob
+        prefetchEp = null
+        prefetchJob = null
+        return job?.await()
+    }
+
+    fun retry() {
+        load(_ui.value.ep)
+    }
+
+    // ---------------------------------------------------------------- ticking
+
+    private fun posSec(): Double = player.currentPosition.coerceAtLeast(0L) / 1000.0
+
+    private fun durSec(): Double {
+        val d = player.duration
+        return if (d == C.TIME_UNSET || d <= 0) 0.0 else d / 1000.0
+    }
+
+    private fun tick() {
+        if (_ui.value.phase != Phase.Ready) return
+        val pos = posSec()
+        val dur = durSec()
+        val playing = player.isPlaying
+        _ui.update {
+            it.copy(
+                posSec = pos, durSec = dur, playing = playing,
+                bufferedSec = player.bufferedPosition.coerceAtLeast(0L) / 1000.0,
+            )
+        }
+        when (val a = skip.onTick(pos, dur, playing)) {
+            SkipController.Action.None -> Unit
+            is SkipController.Action.SeekTo -> {
+                player.seekTo((a.sec * 1000).toLong())
+                if (a.reason == SkipController.SeekReason.SkipIntro) showSkipToast(a.sec)
+            }
+            SkipController.Action.ShowSkipIntroToast -> showSkipToast(_ui.value.introEnd)
+            SkipController.Action.NextEpisode -> onNextReached()
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastSaveAt >= 5000) {
+            lastSaveAt = now
+            saveProgress(false)
+        }
+    }
+
+    /** Write pos/dur (and done+watched past 90%). No-op until playback has a real position. */
+    fun saveProgress(pushNow: Boolean) {
+        if (_ui.value.phase != Phase.Ready) return
+        val pos = posSec()
+        val dur = durSec()
+        if (pos <= 0.0 || dur <= 0.0) return
+        val patch = HashMap<String, JsonElement>()
+        patch["pos"] = num(floor(pos))
+        patch["dur"] = num(floor(dur))
+        if (pos / dur > 0.9) {
+            patch["done"] = JsonPrimitive(true)
+            history.markWatched(slug, _ui.value.ep)
+        }
+        history.update(slug, patch, pushNow)
+    }
+
+    private fun onEnded() {
+        val ep = _ui.value.ep
+        history.markWatched(slug, ep)
+        history.update(slug, mapOf("done" to JsonPrimitive(true)), pushNow = true)
+        if (skip.onEnded() == SkipController.Action.NextEpisode) onNextReached()
+    }
+
+    // ---------------------------------------------------------------- next episode
+
+    private fun onNextReached() {
+        val n = _ui.value.nextEp
+        if (n == null) {
+            showPill("ตอนล่าสุดแล้ว", null, 3000)
+            return
+        }
+        if (!prefs.autoNext.value) return
+        upNextJob?.cancel()
+        upNextJob = viewModelScope.launch {
+            val t0 = SystemClock.elapsedRealtime()
+            while (true) {
+                val f = ((SystemClock.elapsedRealtime() - t0) / UP_NEXT_MS.toFloat()).coerceAtMost(1f)
+                _ui.update { it.copy(upNext = UpNext(n, f)) }
+                if (f >= 1f) break
+                delay(50)
+            }
+            switchTo(n, auto = true)
+        }
+    }
+
+    /** "ดูเครดิต": drop the countdown and keep playing to the end. */
+    fun cancelUpNext() {
+        upNextJob?.cancel()
+        upNextJob = null
+        _ui.update { it.copy(upNext = null) }
+    }
+
+    /** "เล่นเลย" */
+    fun playUpNextNow() {
+        val n = _ui.value.upNext?.ep ?: return
+        switchTo(n, auto = true)
+    }
+
+    fun switchTo(ep: Int, auto: Boolean = false) {
+        if (_ui.value.phase == Phase.Ready) {
+            if (auto) history.markWatched(slug, _ui.value.ep)
+            saveProgress(true)
+        }
+        load(ep)
+    }
+
+    fun next() {
+        _ui.value.nextEp?.let { switchTo(it) }
+    }
+
+    fun prev() {
+        _ui.value.prevEp?.let { switchTo(it) }
+    }
+
+    // ---------------------------------------------------------------- controls
+
+    fun togglePlay() {
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        if (player.isPlaying) player.pause() else player.play()
+        _ui.update { it.copy(playing = player.playWhenReady) }
+    }
+
+    fun seekTo(sec: Double) {
+        val dur = durSec()
+        val t = if (dur > 0) sec.coerceIn(0.0, dur) else sec.coerceAtLeast(0.0)
+        player.seekTo((t * 1000).toLong())
+        _ui.update { it.copy(posSec = t) }
+    }
+
+    fun seekBy(deltaSec: Double) = seekTo(posSec() + deltaSec)
+
+    fun cycleRate() {
+        val r = nextRate(prefs.playbackRate.value)
+        prefs.setPlaybackRate(r)
+        player.setPlaybackSpeed(r)
+        _ui.update { it.copy(rate = r) }
+    }
+
+    fun markOpEnd() {
+        val pos = floor(posSec())
+        if (pos <= 0) return
+        history.setSkip(slug, introEnd = pos)
+        _ui.update { it.copy(introEnd = pos) }
+        showPill("จำแล้ว: เรื่องนี้ข้าม OP ไป ${formatTime(pos)}", null, 3000)
+    }
+
+    fun markEdStart() {
+        val dur = durSec()
+        val pos = posSec()
+        if (dur <= 0 || pos >= dur) return
+        val outro = floor(dur - pos)
+        history.setSkip(slug, outroSkip = outro)
+        _ui.update { it.copy(outroSkip = outro) }
+        showPill("จำแล้ว: เรื่องนี้ข้าม ED ก่อนจบ ${formatTime(outro)}", null, 3000)
+    }
+
+    fun onPillAction(p: Pill) {
+        if (p.action == PillAction.UndoSkip) seekTo(0.0)
+        dismissPill(p.id)
+    }
+
+    private fun showSkipToast(toSec: Double) =
+        showPill("ข้าม OP → ${formatTime(toSec)}", PillAction.UndoSkip, 4000)
+
+    private fun showPill(text: String, action: PillAction?, ms: Long) {
+        val id = ++pillSeq
+        _ui.update { it.copy(pill = Pill(id, text, action)) }
+        pillJob?.cancel()
+        pillJob = viewModelScope.launch {
+            delay(ms)
+            dismissPill(id)
+        }
+    }
+
+    private fun dismissPill(id: Long) {
+        _ui.update { if (it.pill?.id == id) it.copy(pill = null) else it }
+    }
+
+    /** Activity left the foreground / back pressed: persist now and stop playback. */
+    fun onLeave() {
+        saveProgress(true)
+        player.pause()
+    }
+
+    override fun onCleared() {
+        saveProgress(true)
+        prefetchJob?.cancel()
+        player.removeListener(listener)
+        player.release()
+    }
+
+    companion object {
+        const val UP_NEXT_MS = 3000L
+    }
+}
+
+/** Map an ExoPlayer failure to a user-facing Thai reason. */
+internal fun describePlayerError(e: PlaybackException): String {
+    var c: Throwable? = e
+    while (c != null) {
+        if (c is HttpDataSource.InvalidResponseCodeException) {
+            return if (c.responseCode == 403 || c.responseCode == 404 || c.responseCode == 410) {
+                "ลิงก์วิดีโอหมดอายุหรือโดนบล็อก (HTTP ${c.responseCode})"
+            } else {
+                "เซิร์ฟเวอร์วิดีโอตอบ HTTP ${c.responseCode}"
+            }
+        }
+        c = c.cause
+    }
+    return when (e.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        -> "ไม่มีเน็ต"
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "ลิงก์วิดีโอหมดอายุหรือโดนบล็อก"
+        else -> "เล่นไม่ได้ (${e.errorCodeName})"
+    }
+}
