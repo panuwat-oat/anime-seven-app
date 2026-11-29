@@ -2,24 +2,26 @@
 <html><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:absolute;inset:0;width:100%;height:100%}</style>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}/* fixed to the viewport: the WebView starts at 0x0, and a % height then sticks at 0 */
+#p{position:fixed!important;top:0;left:0;right:0;bottom:0;width:100%!important;height:100%!important}</style>
 </head><body>
 <div id="p"></div>
 <script>
 // Bridge "A" is injected by YouTubePlayer.kt. Kotlin drives us through the yt* functions below.
-var P = null, ready = false, queued = null;
+var P = null, ready = false, queued = [];
 function onYouTubeIframeAPIReady() {
   P = new YT.Player('p', {
     width: '100%', height: '100%',
     playerVars: { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, origin: location.origin },
     events: {
-      onReady: function () { ready = true; A.onReady(); if (queued) { var q = queued; queued = null; q(); } },
+      onReady: function () { ready = true; A.onReady(); var q = queued; queued = []; q.forEach(function (f) { f(); }); },
       onStateChange: function (e) { A.onState(e.data); },
       onError: function (e) { A.onError(e.data); }
     }
   });
 }
-function whenReady(f) { if (ready) f(); else queued = f; }
+// keep every call made before the API is ready, in order (load, rate, play...)
+function whenReady(f) { if (ready) f(); else queued.push(f); }
 function ytLoad(id, start, auto) {
   whenReady(function () {
     if (auto) P.loadVideoById({ videoId: id, startSeconds: start });

@@ -86,7 +86,7 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
             error != null -> STATE_IDLE
             ended -> STATE_ENDED
             _ad.value -> STATE_BUFFERING
-            ytState == 1 || ytState == 2 -> STATE_READY
+            ytState == 1 || ytState == 2 || ytState == 5 -> STATE_READY
             else -> STATE_BUFFERING
         }
         return State.Builder()
@@ -196,6 +196,8 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
             Log.d(TAG, "state $s")
             main.post {
                 ytState = s
+                // cued but we want playback (autoplay request lost or ignored) -> start it
+                if (s == 5 && playWhenReady && prepared) js("ytPlay()")
                 if (s == 0) ended = true
                 if (s == 1) ended = false
                 invalidateState()
