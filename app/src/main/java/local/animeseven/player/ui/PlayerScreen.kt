@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,7 +29,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -115,8 +123,11 @@ private val Chrome = Color.Black.copy(alpha = 0.55f)
 private val LoadingBg = Color(0xFF050506)
 
 @Composable
-fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
     val ui by vm.ui.collectAsState()
+    val cfg = LocalConfiguration.current // changes on split-screen enter/leave/resize (Activity is not recreated)
+    val layout = if (multiWindow()) playerLayoutFor(cfg.screenWidthDp, cfg.screenHeightDp) else PlayerLayout.Overlay
+    val panel = layout == PlayerLayout.Panel
 
     var overlay by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
@@ -142,7 +153,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) ->
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    val video: @Composable BoxScope.() -> Unit = {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -154,6 +165,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) ->
                     player = vm.player
                 }
             },
+            // layout switch builds a new PlayerView; detach the old one (clears only its own surface)
+            onRelease = { it.player = null },
         )
 
         when (ui.phase) {
@@ -191,7 +204,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) ->
                 flash?.let { SeekFlash(it) }
 
                 // thin progress line when overlay hidden
-                if (!(overlay && !locked)) {
+                if (panel || !(overlay && !locked)) {
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp)
                             .background(Color.White.copy(alpha = 0.15f)),
@@ -203,12 +216,13 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) ->
                 }
 
                 AnimatedVisibility(
-                    visible = overlay && !locked,
+                    visible = overlay && !locked && !panel,
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) {
                     Controls(
                         ui = ui, vm = vm, onBack = onBack,
+                        compact = layout == PlayerLayout.OverlayCompact,
                         onLock = { locked = true; overlay = true; touch++ },
                         onEpisodes = { showEpisodes = true },
                         rateMenu = rateMenu,
@@ -243,7 +257,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) ->
                     )
                 }
 
-                if (showEpisodes) {
+                if (showEpisodes && !panel) {
                     EpisodeSheet(
                         ui = ui,
                         onDismiss = { showEpisodes = false },
@@ -252,6 +266,21 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenWeb: (String) ->
                 }
             }
         }
+    }
+
+    if (panel) {
+        // split screen, tall window: video on top (16:9), always-visible controls panel below
+        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) { video() }
+            if (ui.phase == Phase.Ready) {
+                ControlsPanel(
+                    ui, vm, rateMenu, { rateMenu = it },
+                    Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
+        }
+    } else {
+        Box(Modifier.fillMaxSize().background(Color.Black)) { video() }
     }
 }
 
@@ -281,6 +310,7 @@ private fun Controls(
     ui: UiState,
     vm: PlayerViewModel,
     onBack: () -> Unit,
+    compact: Boolean,
     onLock: () -> Unit,
     onEpisodes: () -> Unit,
     rateMenu: Boolean,
@@ -314,18 +344,7 @@ private fun Controls(
                     Text(ui.subtitle, color = text2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Box {
-                Pillbtn(formatRate(ui.rate), Icons.Rounded.Speed, onClick = { onRateMenu(true); onTouch() })
-                DropdownMenu(rateMenu, { onRateMenu(false); onTouch() }, containerColor = surface3) {
-                    PLAYBACK_RATES.forEach { r ->
-                        val sel = abs(r - ui.rate) < 0.01f
-                        DropdownMenuItem(
-                            text = { Text(formatRate(r), color = if (sel) accent else text, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal) },
-                            onClick = { vm.setRate(r); onRateMenu(false); onTouch() },
-                        )
-                    }
-                }
-            }
+            RateButton(ui, vm, rateMenu, onRateMenu, onTouch)
             IconBtn(Icons.Rounded.Lock, "ล็อกจอ", onClick = onLock)
             IconBtn(Icons.Rounded.VideoLibrary, "รายการตอน", onClick = { onEpisodes(); onTouch() })
         }
@@ -336,11 +355,12 @@ private fun Controls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            IconBtn(Icons.Rounded.SkipPrevious, "ตอนก่อน", size = 52.dp, enabled = ui.prevEp != null,
+            val side = if (compact) 44.dp else 52.dp
+            IconBtn(Icons.Rounded.SkipPrevious, "ตอนก่อน", size = side, enabled = ui.prevEp != null,
                 onClick = { vm.prev() })
-            IconBtn(Icons.Rounded.Replay10, "ย้อน 10 วิ", size = 52.dp, onClick = { vm.seekBy(-10.0); onTouch() })
+            if (!compact) IconBtn(Icons.Rounded.Replay10, "ย้อน 10 วิ", size = side, onClick = { vm.seekBy(-10.0); onTouch() })
             Box(
-                Modifier.size(72.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
+                Modifier.size(if (compact) 60.dp else 72.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
                     .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
                     .clickable { vm.togglePlay(); onTouch() },
                 contentAlignment = Alignment.Center,
@@ -350,8 +370,8 @@ private fun Controls(
                     if (ui.playing) "หยุด" else "เล่น", tint = Color.White, modifier = Modifier.size(40.dp),
                 )
             }
-            IconBtn(Icons.Rounded.Forward10, "ข้าม 10 วิ", size = 52.dp, onClick = { vm.seekBy(10.0); onTouch() })
-            IconBtn(Icons.Rounded.SkipNext, "ตอนถัดไป", size = 52.dp, enabled = ui.nextEp != null,
+            if (!compact) IconBtn(Icons.Rounded.Forward10, "ข้าม 10 วิ", size = side, onClick = { vm.seekBy(10.0); onTouch() })
+            IconBtn(Icons.Rounded.SkipNext, "ตอนถัดไป", size = side, enabled = ui.nextEp != null,
                 onClick = { vm.next() })
         }
 
@@ -384,6 +404,113 @@ private fun Controls(
                 Spacer(Modifier.weight(1f))
                 Pillbtn("+85 วิ", null, onClick = { vm.seekBy(85.0); onTouch() })
                 Pillbtn("ตอนถัดไป", Icons.Rounded.SkipNext, enabled = ui.nextEp != null, onClick = { vm.next() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun RateButton(ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, onRateMenu: (Boolean) -> Unit, onTouch: () -> Unit) {
+    Box {
+        Pillbtn(formatRate(ui.rate), Icons.Rounded.Speed, onClick = { onRateMenu(true); onTouch() })
+        DropdownMenu(rateMenu, { onRateMenu(false); onTouch() }, containerColor = surface3) {
+            PLAYBACK_RATES.forEach { r ->
+                val sel = abs(r - ui.rate) < 0.01f
+                DropdownMenuItem(
+                    text = { Text(formatRate(r), color = if (sel) accent else text, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal) },
+                    onClick = { vm.setRate(r); onRateMenu(false); onTouch() },
+                )
+            }
+        }
+    }
+}
+
+/** Split-screen panel (7a/7b): title, seek, transport, then (if tall enough) chips, up-next row and episode grid. */
+@Composable
+private fun ControlsPanel(ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, onRateMenu: (Boolean) -> Unit, modifier: Modifier) {
+    var dragFrac by remember { mutableStateOf<Float?>(null) }
+    val shownPos = dragFrac?.let { it * ui.durSec } ?: ui.posSec
+    val noop = {}
+    BoxWithConstraints(modifier.background(surface2)) {
+        val roomy = maxHeight >= 300.dp // below this only title / seek / transport fit
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(5),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${ui.seriesTitle} · ตอนที่ ${ui.ep}", color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${formatTime(shownPos)} / ${formatTime(ui.durSec)}", color = text2, fontSize = 12.sp, maxLines = 1)
+                        }
+                        RateButton(ui, vm, rateMenu, onRateMenu, noop)
+                    }
+                    SeekBar(
+                        pos = ui.posSec, dur = ui.durSec, buffered = ui.bufferedSec,
+                        segments = seekSegments(ui.durSec, ui.introEnd, ui.outroSkip),
+                        dragFrac = dragFrac,
+                        onDrag = { dragFrac = it },
+                        onSeek = { vm.seekTo(it); dragFrac = null },
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+                        IconBtn(Icons.Rounded.SkipPrevious, "ตอนก่อน", enabled = ui.prevEp != null, onClick = { vm.prev() })
+                        IconBtn(Icons.Rounded.Replay10, "ย้อน 10 วิ", onClick = { vm.seekBy(-10.0) })
+                        Box(
+                            Modifier.size(52.dp).clip(CircleShape).background(accent).clickable { vm.togglePlay() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(if (ui.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                if (ui.playing) "หยุด" else "เล่น", tint = Color.White, modifier = Modifier.size(30.dp))
+                        }
+                        IconBtn(Icons.Rounded.Forward10, "ข้าม 10 วิ", onClick = { vm.seekBy(10.0) })
+                        IconBtn(Icons.Rounded.SkipNext, "ตอนถัดไป", enabled = ui.nextEp != null, onClick = { vm.next() })
+                    }
+                }
+            }
+            if (roomy) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pillbtn("OP จบ", Icons.Rounded.ContentCut, bg = opSoft, fg = op, border = op.copy(alpha = 0.4f), onClick = { vm.markOpEnd() })
+                        Pillbtn("ED เริ่ม", Icons.Rounded.ContentCut, bg = edSoft, fg = ed, border = ed.copy(alpha = 0.4f), onClick = { vm.markEdStart() })
+                        Spacer(Modifier.weight(1f))
+                        Pillbtn("+85 วิ", null, onClick = { vm.seekBy(85.0) })
+                    }
+                }
+                ui.nextEp?.let { n ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(surface3)
+                                .clickable { vm.next() }.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("ถัดไป", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("ตอนที่ $n", color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Icon(Icons.Rounded.SkipNext, null, tint = text2, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text("ตอนทั้งหมด", color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                gridItems(ui.episodes, key = { it.ep }) { e ->
+                    val cur = e.ep == ui.ep
+                    Box(
+                        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                            .background(if (cur) accentSoft else surface3)
+                            .border(1.dp, if (cur) accent else line, RoundedCornerShape(10.dp))
+                            .clickable { vm.switchTo(e.ep) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("${e.ep}", color = if (cur) accent else text, fontSize = 14.sp,
+                            fontWeight = if (cur) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
             }
         }
     }

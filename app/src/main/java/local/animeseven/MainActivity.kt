@@ -15,6 +15,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -25,6 +27,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +36,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -60,6 +64,7 @@ import local.animeseven.ui.theme.text
 import local.animeseven.ui.theme.text3
 import local.animeseven.update.UpdateChecker
 import local.animeseven.update.UpdatePrompt
+import local.animeseven.update.UpdateToast
 import okhttp3.OkHttpClient
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -102,6 +107,7 @@ class MainActivity : ComponentActivity() {
             AnimeSevenTheme {
                 AppRoot()
                 UpdatePrompt()
+                UpdateToast()
             }
         }
     }
@@ -126,6 +132,10 @@ private fun AppRoot() {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val wide = LocalConfiguration.current.screenWidthDp >= 600
+    val updateDot = UpdateChecker.of(LocalContext.current).info.collectAsState().value != null
+    val tabIcon: @Composable (Tab) -> Unit = { t ->
+        BadgedBox(badge = { if (t.route == "settings" && updateDot) Badge() }) { Icon(t.icon, contentDescription = t.label) }
+    }
 
     // Which tab is highlighted: the current one; on a series page keep the last tab.
     var lastTab by remember { mutableStateOf("home") }
@@ -157,7 +167,7 @@ private fun AppRoot() {
                     NavigationRailItem(
                         selected = lastTab == t.route,
                         onClick = { nav.goTab(t.route) },
-                        icon = { Icon(t.icon, contentDescription = t.label) },
+                        icon = { tabIcon(t) },
                         label = { Text(t.label, fontSize = 12.sp) },
                         colors = NavigationRailItemDefaults.colors(
                             selectedIconColor = accent, selectedTextColor = text,
@@ -180,7 +190,7 @@ private fun AppRoot() {
                             NavigationBarItem(
                                 selected = lastTab == t.route,
                                 onClick = { nav.goTab(t.route) },
-                                icon = { Icon(t.icon, contentDescription = t.label) },
+                                icon = { tabIcon(t) },
                                 label = { Text(t.label, fontSize = 12.sp) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = accent, selectedTextColor = text,

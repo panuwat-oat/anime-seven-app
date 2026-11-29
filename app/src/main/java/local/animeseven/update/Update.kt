@@ -5,11 +5,15 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -17,16 +21,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,12 +49,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,6 +70,11 @@ import local.animeseven.container
 import local.animeseven.ui.theme.accent
 import local.animeseven.ui.theme.accentSoft
 import local.animeseven.ui.theme.err
+import local.animeseven.ui.theme.errSoft
+import local.animeseven.ui.theme.line
+import local.animeseven.ui.theme.ok
+import local.animeseven.ui.theme.okSoft
+import local.animeseven.ui.theme.surface
 import local.animeseven.ui.theme.surface2
 import local.animeseven.ui.theme.surface3
 import local.animeseven.ui.theme.text
@@ -108,6 +127,19 @@ class UpdateChecker private constructor(private val appContext: Context) {
     /** Latest release found (stays set while downloading / ready). */
     val info: StateFlow<UpdateInfo?> = _info.asStateFlow()
 
+    enum class Status { Idle, Checking, UpToDate, Failed }
+    private val _status = MutableStateFlow(Status.Idle)
+    /** Settings-row feedback; UpToDate/Failed only after a forced (manual) check. */
+    val status: StateFlow<Status> = _status.asStateFlow()
+
+    /** Compact "new version" pill shown once per process (see [UpdatePrompt]). */
+    private val _toast = MutableStateFlow(false)
+    val toast: StateFlow<Boolean> = _toast.asStateFlow()
+    fun showToast(show: Boolean) { _toast.value = show }
+    var toastShown = false
+
+    val lastCheckMs: Long get() = prefs.getLong("lastCheck", 0L)
+
     private var checkedThisStart = false
     private val json = Json { ignoreUnknownKeys = true }
     private val prefs get() = appContext.getSharedPreferences("update", Context.MODE_PRIVATE)
@@ -121,12 +153,21 @@ class UpdateChecker private constructor(private val appContext: Context) {
         get() = prefs.getString("dismissed", null)
         set(v) { prefs.edit().putString("dismissed", v).apply() }
 
-    /** Checks GitHub. [force] = ignore the once-per-start guard (Settings button). Any failure -> null. */
+    /** Checks GitHub. [force] = ignore the once-per-start guard (Settings button). Failure -> null, with [status] = Failed when forced. */
     suspend fun check(force: Boolean = false): UpdateInfo? {
         if (!force && checkedThisStart) return _info.value
         if (_state.value is UpdateState.Downloading) return _info.value
         checkedThisStart = true
-        val found = withContext(Dispatchers.IO) { runCatching { fetchLatest() }.getOrNull() }
+        _status.value = Status.Checking
+        val result = withContext(Dispatchers.IO) { runCatching { fetchLatest() } }
+        val found = result.getOrNull()
+        if (result.isSuccess) prefs.edit().putLong("lastCheck", System.currentTimeMillis()).apply()
+        _status.value = when {
+            !force -> Status.Idle
+            result.isFailure -> Status.Failed
+            found == null -> Status.UpToDate
+            else -> Status.Idle
+        }
         if (_state.value !is UpdateState.Downloading) {
             _info.value = found
             _state.value = if (found != null) UpdateState.Available(found) else UpdateState.Idle
@@ -140,8 +181,8 @@ class UpdateChecker private constructor(private val appContext: Context) {
             .header("Accept", "application/vnd.github+json")
             .build()
         appContext.container.okHttp.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            val rel = json.decodeFromString<GhRelease>(resp.body?.string() ?: return null)
+            if (!resp.isSuccessful) error("HTTP ${resp.code}")
+            val rel = json.decodeFromString<GhRelease>(resp.body?.string() ?: error("empty body"))
             if (compareVersions(rel.tag_name, BuildConfig.VERSION_NAME) <= 0) return null
             val apk = rel.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) } ?: return null
             return UpdateInfo(
@@ -152,6 +193,20 @@ class UpdateChecker private constructor(private val appContext: Context) {
                 apkUrl = apk.browser_download_url,
             )
         }
+    }
+
+    /** Release notes of the installed version, or null when they can't be fetched. */
+    suspend fun currentNotes(): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/tags/v${BuildConfig.VERSION_NAME}")
+                .header("Accept", "application/vnd.github+json")
+                .build()
+            appContext.container.okHttp.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                json.decodeFromString<GhRelease>(resp.body?.string() ?: error("empty body")).body.orEmpty().trim()
+            }
+        }.getOrNull()
     }
 
     /** Download then launch installer. Safe to call again after an error. */
@@ -252,47 +307,153 @@ internal fun thaiDate(iso: String): String = runCatching {
     "${d.dayOfMonth} ${thaiMonths[d.monthValue - 1]} ${d.year + 543}"
 }.getOrDefault("")
 
-/** Row for Settings ("อัปเดตแอป" group). Renders a full row. */
+private val timeFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+private fun hhmm(ms: Long): String =
+    java.time.Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(timeFmt)
+
+@Composable
+private fun IconBubble(icon: ImageVector, bg: Color, tint: Color) {
+    Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(bg), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(18.dp), tint = tint)
+    }
+}
+
+/** "อัปเดตแอป" group content for Settings (mockup 6a/6b): version cell + always-visible check button + what's-new cell. */
 @Composable
 fun UpdateSettingsRow() {
     val ctx = LocalContext.current
     val checker = remember { UpdateChecker.of(ctx) }
     val info by checker.info.collectAsState()
+    val status by checker.status.collectAsState()
     val scope = rememberCoroutineScope()
-    var checking by remember { mutableStateOf(false) }
+    var showNotes by remember { mutableStateOf(false) }
     val latest = info
+    val last = checker.lastCheckMs
+    val lastTxt = if (last > 0) "เช็คล่าสุด ${hhmm(last)} · " else ""
+    val shape = RoundedCornerShape(16.dp)
 
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            if (latest != null) {
-                Text("มีเวอร์ชันใหม่ ${latest.version}", color = text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text("ตอนนี้ ${BuildConfig.VERSION_NAME} · เช็คเองทุกครั้งที่เปิดแอป", color = text3, fontSize = 12.5.sp)
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(shape).background(surface).border(1.dp, line, shape)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                when {
+                    status == UpdateChecker.Status.Checking -> IconBubble(Icons.Outlined.Info, surface3, text2)
+                    latest != null -> IconBubble(Icons.Filled.Download, accentSoft, accent)
+                    status == UpdateChecker.Status.Failed -> IconBubble(Icons.Outlined.ErrorOutline, errSoft, err)
+                    status == UpdateChecker.Status.UpToDate -> IconBubble(Icons.Filled.Check, okSoft, ok)
+                    else -> IconBubble(Icons.Outlined.Info, surface3, text2)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (latest != null && status != UpdateChecker.Status.Checking) "มีเวอร์ชันใหม่ ${latest.version}"
+                        else "Anime Seven ${BuildConfig.VERSION_NAME}",
+                        color = text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                    )
+                    val (sub, subColor) = when {
+                        status == UpdateChecker.Status.Checking -> "กำลังถาม GitHub…" to text3
+                        latest != null ->
+                            "ตอนนี้ ${BuildConfig.VERSION_NAME} · ${mb(latest.sizeBytes)} MB · ออก ${thaiDate(latest.publishedAt)}" to text3
+                        status == UpdateChecker.Status.Failed -> "เช็คไม่ได้ — ไม่มีอินเทอร์เน็ต หรือ GitHub ไม่ตอบ" to err
+                        status == UpdateChecker.Status.UpToDate -> "เป็นเวอร์ชันล่าสุดแล้ว · เช็คเมื่อ ${hhmm(last)}" to ok
+                        else -> "${lastTxt}เช็คเองทุกครั้งที่เปิดแอป" to text3
+                    }
+                    Text(sub, color = subColor, fontSize = 12.5.sp)
+                }
+            }
+            val busy = status == UpdateChecker.Status.Checking
+            val btnMod = Modifier.fillMaxWidth().height(44.dp)
+            if (latest != null && !busy) {
+                Button(
+                    onClick = { checker.requestSheet(true) }, modifier = btnMod,
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = text),
+                ) {
+                    Icon(Icons.Filled.Download, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("ดูรายละเอียดและติดตั้ง")
+                }
             } else {
-                Text("เวอร์ชัน ${BuildConfig.VERSION_NAME}", color = text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text("ล่าสุดแล้ว", color = text3, fontSize = 12.5.sp)
+                Button(
+                    enabled = !busy,
+                    onClick = { scope.launch { checker.check(force = true) } }, modifier = btnMod,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = surface3, contentColor = text,
+                        disabledContainerColor = surface3, disabledContentColor = text3,
+                    ),
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(16.dp), color = text3, strokeWidth = 2.dp)
+                    else Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when {
+                            busy -> "กำลังเช็ค…"
+                            status == UpdateChecker.Status.Failed -> "ลองอีกครั้ง"
+                            else -> "เช็คเวอร์ชันล่าสุด"
+                        },
+                    )
+                }
             }
         }
-        if (latest != null) {
-            Box(
-                Modifier.clip(RoundedCornerShape(50)).background(accentSoft)
-                    .clickable { checker.requestSheet(true) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-            ) { Text("อัปเดต", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-        } else {
-            TextButton(
-                enabled = !checking,
-                onClick = {
-                    scope.launch {
-                        checking = true
-                        checker.check(force = true)
-                        checking = false
-                    }
+        Row(
+            Modifier.fillMaxWidth().clickable { showNotes = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            IconBubble(Icons.Outlined.Description, surface3, text2)
+            Column(Modifier.weight(1f)) {
+                Text("มีอะไรใหม่ในเวอร์ชันนี้", color = text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(BuildConfig.VERSION_NAME, color = text3, fontSize = 12.5.sp)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = text3)
+        }
+    }
+    if (showNotes) CurrentNotesSheet(checker) { showNotes = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CurrentNotesSheet(checker: UpdateChecker, onClose: () -> Unit) {
+    var notes by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { notes = checker.currentNotes(); loading = false }
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = surface2) {
+        Column(
+            Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()
+                .fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface3).padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Text("มีอะไรใหม่ใน ${BuildConfig.VERSION_NAME}", color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                when {
+                    loading -> "กำลังโหลด…"
+                    notes == null -> "โหลดบันทึกเวอร์ชันไม่ได้ ลองใหม่ภายหลัง"
+                    notes!!.isBlank() -> "ไม่มีบันทึกสำหรับเวอร์ชันนี้"
+                    else -> notes!!
                 },
-            ) { Text(if (checking) "กำลังเช็ค…" else "เช็คอัปเดต", color = accent) }
+                color = text2, fontSize = 13.sp, lineHeight = 22.sp,
+            )
+        }
+    }
+}
+
+/** Compact pill (mockup 6c) shown once per process when the previously dismissed version is still pending. */
+@Composable
+fun UpdateToast() {
+    val ctx = LocalContext.current
+    val checker = remember { UpdateChecker.of(ctx) }
+    val show by checker.toast.collectAsState()
+    val info by checker.info.collectAsState()
+    val v = info ?: return
+    if (!show) return
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Row(
+            Modifier.padding(bottom = 96.dp).navigationBarsPadding().clip(RoundedCornerShape(50)).background(surface3)
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Filled.Download, null, Modifier.size(18.dp), tint = accent)
+            Text("มีเวอร์ชันใหม่ ${v.version}", color = text, fontSize = 13.sp)
+            Box(
+                Modifier.clip(RoundedCornerShape(50)).background(accent)
+                    .clickable { checker.showToast(false); checker.requestSheet(true) }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) { Text("ดู", color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
 }
@@ -309,7 +470,15 @@ fun UpdatePrompt() {
     val scope = rememberCoroutineScope()
     var autoDismissed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { checker.check() }
+    LaunchedEffect(Unit) {
+        val found = checker.check()
+        if (found != null && checker.dismissedVersion == found.version && !checker.toastShown) {
+            checker.toastShown = true
+            checker.showToast(true)
+            delay(6000)
+            checker.showToast(false)
+        }
+    }
 
     val shown = info ?: return
     val autoShow = !autoDismissed && checker.dismissedVersion != shown.version

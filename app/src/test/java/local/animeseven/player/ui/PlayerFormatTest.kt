@@ -63,4 +63,11 @@ class SplitTitleTest {
         assertEquals("Naruto" to "", splitTitle("Naruto"))
         assertEquals("มหาศึก" to "", splitTitle("มหาศึก"))
     }
+
+    @Test fun layoutFor() {
+        assertEquals(PlayerLayout.Panel, playerLayoutFor(390, 420))   // 7a folded, top half
+        assertEquals(PlayerLayout.Panel, playerLayoutFor(395, 856))   // 7b unfolded split
+        assertEquals(PlayerLayout.OverlayCompact, playerLayoutFor(790, 400)) // 7c
+        assertEquals(PlayerLayout.Overlay, playerLayoutFor(790, 560))
+    }
 }

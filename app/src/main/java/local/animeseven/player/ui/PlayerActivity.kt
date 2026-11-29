@@ -3,6 +3,7 @@ package local.animeseven.player.ui
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -48,13 +49,13 @@ class PlayerActivity : ComponentActivity() {
                 it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        applyOrientation()
-        hideSystemBars()
+        applyWindowMode()
 
         setContent {
             AnimeSevenTheme {
                 PlayerScreen(
                     vm = vm,
+                    multiWindow = { isInMultiWindowMode },
                     onBack = { finish() },
                     onOpenWeb = { url ->
                         try {
@@ -67,15 +68,32 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** Landscape unless the user turned it off or the screen is nearly square (unfolded foldable). */
+    /** Split screen: free orientation + visible system bars. Full screen: landscape + immersive (as before). */
+    private fun applyWindowMode() {
+        applyOrientation()
+        if (isInMultiWindowMode) showSystemBars() else hideSystemBars()
+    }
+
+    // configChanges covers screenSize, so entering/leaving split screen and divider drags land here (no recreate).
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyWindowMode()
+    }
+
+    /** Landscape unless the user turned it off, the screen is nearly square (unfolded foldable) or we are in split screen. */
     private fun applyOrientation() {
         val b = WindowMetricsCalculator.getOrCreate().computeMaximumWindowMetrics(this).bounds
         val w = b.width().toFloat()
         val h = b.height().toFloat()
         val aspect = if (min(w, h) > 0f) max(w, h) / min(w, h) else 2f
-        val force = container.prefs.forceLandscape.value && aspect >= 1.3f
-        requestedOrientation =
+        val force = !isInMultiWindowMode && container.prefs.forceLandscape.value && aspect >= 1.3f
+        val want =
             if (force) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (requestedOrientation != want) requestedOrientation = want
+    }
+
+    private fun showSystemBars() {
+        WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
     }
 
     private fun hideSystemBars() {
@@ -88,7 +106,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideSystemBars()
+        if (hasFocus && !isInMultiWindowMode) hideSystemBars()
     }
 
     override fun onStop() {

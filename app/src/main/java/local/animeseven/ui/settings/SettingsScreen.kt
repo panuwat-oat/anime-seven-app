@@ -97,7 +97,7 @@ fun SettingsScreen() {
     Column(Modifier.fillMaxSize()) {
         TopBar("ตั้งค่า")
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            // Self-update row (owned by update/). Renders nothing when there is no update.
+            GroupTitle("อัปเดตแอป")
             Box(Modifier.padding(horizontal = 16.dp)) { UpdateSettingsRow() }
 
             GroupTitle("ซิงก์ประวัติข้ามเครื่อง")

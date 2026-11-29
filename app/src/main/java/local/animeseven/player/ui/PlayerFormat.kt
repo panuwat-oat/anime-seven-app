@@ -55,3 +55,15 @@ fun splitTitle(title: String): Pair<String, String> {
     if (i <= 0) return title.trim() to ""
     return title.substring(0, i).trim() to title.substring(i).trim()
 }
+
+enum class PlayerLayout { Panel, Overlay, OverlayCompact }
+
+/**
+ * Split-screen layout from the player window's own size: much taller than 16:9 (h/w > 0.75) -> controls panel
+ * under the video; otherwise floating controls, without the centre +-10 buttons when under 480dp tall.
+ */
+fun playerLayoutFor(widthDp: Int, heightDp: Int): PlayerLayout = when {
+    widthDp > 0 && heightDp.toFloat() / widthDp > 0.75f -> PlayerLayout.Panel
+    heightDp < 480 -> PlayerLayout.OverlayCompact
+    else -> PlayerLayout.Overlay
+}
