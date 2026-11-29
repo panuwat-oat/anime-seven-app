@@ -22,19 +22,32 @@ function onYouTubeIframeAPIReady() {
 }
 // keep every call made before the API is ready, in order (load, rate, play...)
 function whenReady(f) { if (ready) f(); else queued.push(f); }
+// what Kotlin asked for; re-issued if YouTube silently drops it (seen in Android WebView)
+var want = null;
 function ytLoad(id, start, auto) {
   whenReady(function () {
-    if (auto) P.loadVideoById({ videoId: id, startSeconds: start });
-    else P.cueVideoById({ videoId: id, startSeconds: start });
+    want = { id: id, start: start, at: Date.now(), pauseOnStart: !auto };
+    // always load-and-play: cue + play() is ignored by the embed in WebView
+    P.loadVideoById({ videoId: id, startSeconds: start });
   });
 }
-function ytPlay() { whenReady(function () { P.playVideo(); }); }
-function ytPause() { whenReady(function () { P.pauseVideo(); }); }
-function ytStop() { whenReady(function () { P.stopVideo(); }); }
+function ytPlay() { whenReady(function () { if (want) want.pauseOnStart = false; P.playVideo(); }); }
+function ytPause() { whenReady(function () { if (want) want.pauseOnStart = true; P.pauseVideo(); }); }
+function ytStop() { whenReady(function () { want = null; P.stopVideo(); }); }
 function ytSeek(s) { whenReady(function () { P.seekTo(s, true); }); }
 function ytRate(r) { whenReady(function () { P.setPlaybackRate(r); }); }
 setInterval(function () {
   if (!ready || !P.getCurrentTime) return;
+  if (want) {
+    var vd = P.getVideoData && P.getVideoData();
+    if ((!vd || vd.video_id !== want.id) && Date.now() - want.at > 2500) {
+      want.at = Date.now();
+      P.loadVideoById({ videoId: want.id, startSeconds: want.start });
+    } else if (want.pauseOnStart && P.getPlayerState() === 1) {
+      want.pauseOnStart = false;
+      P.pauseVideo();
+    }
+  }
   A.onTime(P.getCurrentTime() || 0, P.getDuration() || 0, P.getVideoLoadedFraction() || 0, P.getPlayerState());
 }, 250);
 </script>

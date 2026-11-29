@@ -181,9 +181,8 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
         if (moved) stillSince = now
         lastT = t
         posMs = (t * 1000).toLong()
-        // playing with a frozen clock, or never started 4 s after a load we asked to autoplay
-        val ad = (s == 1 && now - stillSince > 1500) ||
-            (playWhenReady && posMs == 0L && (s == -1 || s == 3) && now - loadAt > 4000 && t == 0.0)
+        // YouTube says "playing" but the content clock does not move -> its ad is running
+        val ad = s == 1 && now - stillSince > 1500
         _ad.value = ad
         invalidateState()
     }
