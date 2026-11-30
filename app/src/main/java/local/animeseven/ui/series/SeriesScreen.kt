@@ -326,6 +326,12 @@ private fun fmtSpeed(v: Float): String = DecimalFormat("0.##", java.text.Decimal
 
 @Composable
 private fun Tags(d: SeriesDetail) {
+    if (d.fourHd) {
+        Tag("พากย์ไทย")
+        if (d.seasons.isNotEmpty()) Tag("${d.seasons.size} ซีซั่น")
+        Tag("จาก 4hd.me")
+        return
+    }
     if (d.youtube) {
         Tag("พากย์ไทย")
         Tag("${d.channel} · YouTube")

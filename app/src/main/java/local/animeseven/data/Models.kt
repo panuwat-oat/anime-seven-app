@@ -48,6 +48,10 @@ data class SeriesDetail(
     val seasons: List<Season> = emptyList(),
     val youtube: Boolean = false,
     val channel: String = "",
+    /** 4hd.me catalog series (Western, Thai dub): seasons/episodes come from the show page. */
+    val fourHd: Boolean = false,
+    /** 4hd.me show page URL (history `seriesUrl`); empty for other sources. */
+    val pageUrl: String = "",
 )
 
 data class VideoSource(

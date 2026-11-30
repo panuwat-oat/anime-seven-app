@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
@@ -138,13 +139,14 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
     var showEpisodes by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf<Flash?>(null) }
     var rateMenu by remember { mutableStateOf(false) }
+    var audioMenu by remember { mutableStateOf(false) }
 
     // locked: back only reveals the unlock button instead of leaving the player
     BackHandler(enabled = locked) { overlay = true; touch++ }
 
     // auto-hide 3 s after the last touch while playing; stay visible while paused
-    LaunchedEffect(overlay, ui.playing, touch, locked, rateMenu) {
-        if (overlay && ui.playing && !rateMenu) {
+    LaunchedEffect(overlay, ui.playing, touch, locked, rateMenu, audioMenu) {
+        if (overlay && ui.playing && !rateMenu && !audioMenu) {
             delay(3000)
             overlay = false
         }
@@ -240,6 +242,8 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
                         onEpisodes = { showEpisodes = true },
                         rateMenu = rateMenu,
                         onRateMenu = { rateMenu = it },
+                        audioMenu = audioMenu,
+                        onAudioMenu = { audioMenu = it },
                         onTouch = { touch++ },
                     )
                 }
@@ -287,7 +291,7 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) { video() }
             if (ui.phase == Phase.Ready) {
                 ControlsPanel(
-                    ui, vm, rateMenu, { rateMenu = it },
+                    ui, vm, rateMenu, { rateMenu = it }, audioMenu, { audioMenu = it },
                     Modifier.weight(1f).fillMaxWidth(),
                 )
             }
@@ -358,6 +362,8 @@ private fun Controls(
     onEpisodes: () -> Unit,
     rateMenu: Boolean,
     onRateMenu: (Boolean) -> Unit,
+    audioMenu: Boolean,
+    onAudioMenu: (Boolean) -> Unit,
     onTouch: () -> Unit,
 ) {
     var dragFrac by remember { mutableStateOf<Float?>(null) }
@@ -388,6 +394,7 @@ private fun Controls(
                 }
             }
             if (vm.isYoutube) YoutubeChip()
+            AudioButton(ui, vm, audioMenu, onAudioMenu, onTouch)
             RateButton(ui, vm, rateMenu, onRateMenu, onTouch)
             IconBtn(Icons.Rounded.Lock, "ล็อกจอ", onClick = onLock)
             IconBtn(Icons.Rounded.VideoLibrary, "รายการตอน", onClick = { onEpisodes(); onTouch() })
@@ -469,9 +476,33 @@ private fun RateButton(ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, onRa
     }
 }
 
+/** Audio language choice ("เสียง: ไทย"); only shown when the stream has more than one audio rendition. */
+@Composable
+private fun AudioButton(ui: UiState, vm: PlayerViewModel, open: Boolean, onOpen: (Boolean) -> Unit, onTouch: () -> Unit) {
+    if (ui.audioTracks.size < 2) return
+    val cur = ui.audioTracks.firstOrNull { it.selected }
+    Box {
+        Pillbtn(
+            "เสียง: " + (cur?.let { audioShortName(it.language, it.label) } ?: "-"),
+            Icons.Rounded.Audiotrack, onClick = { onOpen(true); onTouch() },
+        )
+        DropdownMenu(open, { onOpen(false); onTouch() }, containerColor = surface3) {
+            ui.audioTracks.forEachIndexed { i, a ->
+                DropdownMenuItem(
+                    text = { Text(a.label, color = if (a.selected) accent else text, fontWeight = if (a.selected) FontWeight.SemiBold else FontWeight.Normal) },
+                    onClick = { vm.setAudio(i); onOpen(false); onTouch() },
+                )
+            }
+        }
+    }
+}
+
 /** Split-screen panel (7a/7b): title, seek, transport, then (if tall enough) chips, up-next row and episode grid. */
 @Composable
-private fun ControlsPanel(ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, onRateMenu: (Boolean) -> Unit, modifier: Modifier) {
+private fun ControlsPanel(
+    ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, onRateMenu: (Boolean) -> Unit,
+    audioMenu: Boolean, onAudioMenu: (Boolean) -> Unit, modifier: Modifier,
+) {
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     val shownPos = dragFrac?.let { it * ui.durSec } ?: ui.posSec
     val noop = {}
@@ -492,6 +523,7 @@ private fun ControlsPanel(ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, o
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${formatTime(shownPos)} / ${formatTime(ui.durSec)}", color = text2, fontSize = 12.sp, maxLines = 1)
                         }
+                        AudioButton(ui, vm, audioMenu, onAudioMenu, noop)
                         RateButton(ui, vm, rateMenu, onRateMenu, noop)
                     }
                     SeekBar(

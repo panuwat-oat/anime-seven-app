@@ -27,6 +27,22 @@ class PrefetchPlannerTest {
 
     private fun eps(n: Int) = (1..n).map { Episode(it, 1000L + it, "u$it") }
 
+    @Test fun fourHdAndYoutube_areNeverCandidates() {
+        fun withUrl(url: String): Record {
+            val m = LinkedHashMap<String, JsonElement>()
+            m["updated"] = JsonPrimitive(now - day)
+            m["ep"] = JsonPrimitive(1)
+            m["seriesUrl"] = JsonPrimitive(url)
+            return Record(JsonObject(m))
+        }
+        val h = mapOf(
+            "a" to withUrl("https://www.anime-seven.com/1/"),
+            "h" to withUrl("https://4hd.me/tvshows/the-mentalist/"),
+            "y" to withUrl("https://www.youtube.com/watch?v=abc"),
+        )
+        assertEquals(listOf("a"), PrefetchPlanner.candidates(h, now).map { it.first })
+    }
+
     @Test fun notDone_includesCurrentAndNextThree() {
         val h = mapOf("a" to rec(5, false, now - day))
         val p = PrefetchPlanner.plan(h, mapOf("a" to eps(20)), now)

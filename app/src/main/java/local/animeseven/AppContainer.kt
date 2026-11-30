@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import local.animeseven.data.AnimeSevenClient
+import local.animeseven.data.FourHdCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.download.Prefetch
 import local.animeseven.download.PrefetchStatus
@@ -62,6 +63,7 @@ class AppContainer(val app: Application) {
 
     init {
         YtCatalog.init(app, okHttp, scope)
+        FourHdCatalog.init(app, okHttp, scope)
         Prefetch.start(this)
     }
 }

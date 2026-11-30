@@ -67,3 +67,18 @@ fun playerLayoutFor(widthDp: Int, heightDp: Int): PlayerLayout = when {
     heightDp < 480 -> PlayerLayout.OverlayCompact
     else -> PlayerLayout.Overlay
 }
+
+/** One audio rendition of the current stream (e.g. Thai / English dub). */
+data class AudioOption(val label: String, val language: String?, val selected: Boolean)
+
+/** Name in the menu: the stream's own label ("ภาษาไทย", "English"), else the language code, else "เสียง <n>". */
+fun audioMenuLabel(label: String?, language: String?, index: Int): String =
+    label?.takeIf { it.isNotBlank() } ?: language?.takeIf { it.isNotBlank() && it != "und" }?.let { audioShortName(it, null) }
+        ?: "เสียง ${index + 1}"
+
+/** Short name for the button: "ไทย" / "อังกฤษ", else the stream label. */
+fun audioShortName(language: String?, label: String?): String = when (language?.lowercase()?.substringBefore('-')) {
+    "th", "tha" -> "ไทย"
+    "en", "eng" -> "อังกฤษ"
+    else -> label?.takeIf { it.isNotBlank() } ?: language.orEmpty()
+}

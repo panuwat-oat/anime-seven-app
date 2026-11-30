@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -29,6 +31,7 @@ import local.animeseven.data.AnimeSevenException
 import local.animeseven.data.Episode
 import local.animeseven.data.ErrorKind
 import local.animeseven.data.SeriesDetail
+import local.animeseven.data.FourHdCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.player.YouTubePlayer
 import local.animeseven.data.VideoSource
@@ -81,6 +84,8 @@ data class UiState(
     val outroSkip: Double = 0.0,
     val pill: Pill? = null,
     val upNext: UpNext? = null,
+    /** Audio renditions of the current stream; the player only offers a choice when there is more than one. */
+    val audioTracks: List<AudioOption> = emptyList(),
 )
 
 @UnstableApi
@@ -96,8 +101,13 @@ class PlayerViewModel(
     private val client = container.client
 
     val isYoutube = YtCatalog.isYt(seriesId)
-    val player: Player =
-        if (isYoutube) YouTubePlayer(app) else PlayerFactory.create(app, container.okHttp, container.mediaCache)
+    val isFourHd = FourHdCatalog.isFourHd(seriesId)
+    /** 4hd links carry a ~3 h token in every URL: nothing there can be reused later, so keep them out of the disk cache. */
+    val player: Player = when {
+        isYoutube -> YouTubePlayer(app)
+        isFourHd -> PlayerFactory.create(app, container.okHttp, null)
+        else -> PlayerFactory.create(app, container.okHttp, container.mediaCache)
+    }
     val adShowing: StateFlow<Boolean> = (player as? YouTubePlayer)?.adShowing ?: MutableStateFlow(false)
 
     private val _ui = MutableStateFlow(UiState(ep = startEp, rate = prefs.playbackRate.value))
@@ -131,6 +141,11 @@ class PlayerViewModel(
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _ui.update { it.copy(playing = isPlaying) }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            val audio = audioOptionsOf(tracks)
+            _ui.update { if (it.audioTracks == audio) it else it.copy(audioTracks = audio) }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -192,7 +207,11 @@ class PlayerViewModel(
                     mapOf(
                         "title" to JsonPrimitive(s.title),
                         "seriesUrl" to JsonPrimitive(
-                            if (isYoutube) s.episodes.first().url else "https://www.anime-seven.com/${s.id}/",
+                            when {
+                                isYoutube -> s.episodes.first().url
+                                isFourHd -> s.pageUrl
+                                else -> "https://www.anime-seven.com/${s.id}/"
+                            },
                         ),
                         "ep" to num(ep),
                         "url" to JsonPrimitive(episode.url),
@@ -204,7 +223,7 @@ class PlayerViewModel(
                 )
                 val titleParts = splitTitle(s.title)
                 val subtitle = listOf(
-                    if (isYoutube) episode.label else titleParts.second,
+                    if (isYoutube || isFourHd) episode.label else titleParts.second,
                     if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
                 ).filter { it.isNotBlank() }.joinToString(" · ")
                 val startSec = if (resume > st.introEnd) resume else 0.0
@@ -221,7 +240,10 @@ class PlayerViewModel(
                     )
                 }
 
-                val src = if (isYoutube) null else takePrefetch(ep) ?: client.videoSource(episode.playId)
+                val src = when {
+                    isYoutube -> null
+                    else -> takePrefetch(ep) ?: resolveSource(episode)
+                }
                 _ui.update { it.copy(loadStep = 2) }
 
                 skip.reset(introStart, st.introEnd, st.outroSkip, resume)
@@ -229,7 +251,9 @@ class PlayerViewModel(
                 val item = if (src == null) {
                     MediaItem.Builder().setMediaId(YouTubePlayer.videoIdOf(episode.url).orEmpty()).setUri(episode.url).build()
                 } else {
-                    PlayerFactory.mediaItem(src.manifestUrl, "${s.title} · ตอนที่ $ep", episode.playId.toString())
+                    // 4hd: key can never collide with an anime-seven play id
+                    val key = if (isFourHd) "4hd-" + episode.url else episode.playId.toString()
+                    PlayerFactory.mediaItem(src.manifestUrl, "${s.title} · ${episode.label.ifEmpty { "ตอนที่ $ep" }}", key)
                 }
                 player.setMediaItem(item, (startSec * 1000).toLong())
                 player.setPlaybackSpeed(prefs.playbackRate.value)
@@ -239,7 +263,9 @@ class PlayerViewModel(
                 throw e
             } catch (e: AnimeSevenException) {
                 fail(
-                    when (e.kind) {
+                    if (isFourHd && (e.kind == ErrorKind.NotFound || e.kind == ErrorKind.Parse)) {
+                        "หาลิงก์ตัวเล่นจาก 4hd.me ไม่เจอ (เว็บอาจเปลี่ยน หรือตอนนี้ยังไม่มีพากย์ไทย)"
+                    } else when (e.kind) {
                         ErrorKind.Network -> "ไม่มีเน็ต หรือเว็บไม่ตอบ"
                         ErrorKind.Blocked -> "เว็บโดน Cloudflare บล็อก หรือลิงก์โดนปฏิเสธ"
                         ErrorKind.NotFound -> "หาลิงก์วิดีโอจากตัวเล่นที่ 1 ไม่เจอ (เว็บอาจเปลี่ยน หรือโดน Cloudflare บล็อก)"
@@ -265,13 +291,34 @@ class PlayerViewModel(
         prefetchEp = n
         prefetchJob = viewModelScope.async {
             try {
-                client.videoSource(episode.playId)
+                resolveSource(episode)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 null
             }
         }
+    }
+
+    /** anime-seven: nya player by play id. 4hd: resolve the episode page (fresh token every time). */
+    private suspend fun resolveSource(episode: Episode): VideoSource =
+        if (isFourHd) client.fourHd.resolve(episode.url) else client.videoSource(episode.playId)
+
+    private fun audioOptionsOf(tracks: Tracks): List<AudioOption> =
+        tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }.mapIndexed { i, g ->
+            val f = g.getTrackFormat(0)
+            AudioOption(audioMenuLabel(f.label, f.language, i), f.language, g.isSelected)
+        }
+
+    /** Pick the [index]-th audio rendition; its language is kept as the preference for the next episodes. */
+    fun setAudio(index: Int) {
+        val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }
+        val g = groups.getOrNull(index) ?: return
+        val lang = g.getTrackFormat(0).language?.takeIf { it.isNotBlank() && it != "und" }
+        val b = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0))
+        if (lang != null) b.setPreferredAudioLanguage(lang)
+        player.trackSelectionParameters = b.build()
     }
 
     private suspend fun takePrefetch(ep: Int): VideoSource? {

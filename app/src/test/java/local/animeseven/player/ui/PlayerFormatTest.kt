@@ -70,4 +70,13 @@ class SplitTitleTest {
         assertEquals(PlayerLayout.OverlayCompact, playerLayoutFor(790, 400)) // 7c
         assertEquals(PlayerLayout.Overlay, playerLayoutFor(790, 560))
     }
+
+    @Test fun audioNames() {
+        assertEquals("ภาษาไทย", audioMenuLabel("ภาษาไทย", "th", 0))
+        assertEquals("อังกฤษ", audioMenuLabel(null, "en", 1))
+        assertEquals("เสียง 3", audioMenuLabel("", "und", 2))
+        assertEquals("ไทย", audioShortName("th", "ภาษาไทย"))
+        assertEquals("อังกฤษ", audioShortName("en-US", "English"))
+        assertEquals("Deutsch", audioShortName("de", "Deutsch"))
+    }
 }

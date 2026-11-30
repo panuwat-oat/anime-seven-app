@@ -65,7 +65,13 @@ class AnimeSevenClient(context: Context) {
 
     suspend fun home(): List<SeriesCard> = Parsers.parseSeriesCards(get("$BASE/"))
 
-    suspend fun series(id: Int): SeriesDetail = YtCatalog.detail(id) ?: Parsers.parseSeriesDetail(get("$BASE/$id/"), fallbackId = id)
+    /** 4hd.me (Western series, Thai dub) resolver; shares this OkHttp. */
+    val fourHd = FourHdClient(http)
+
+    suspend fun series(id: Int): SeriesDetail = when {
+        FourHdCatalog.isFourHd(id) -> fourHd.series(id)
+        else -> YtCatalog.detail(id) ?: Parsers.parseSeriesDetail(get("$BASE/$id/"), fallbackId = id)
+    }
 
     suspend fun seriesBySlugUrl(url: String): SeriesDetail {
         val id = Regex("""anime-seven\.com/(\d+)/?""").find(url)?.groupValues?.get(1)?.toIntOrNull()
