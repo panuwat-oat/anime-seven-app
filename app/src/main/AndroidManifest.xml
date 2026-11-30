@@ -30,7 +30,6 @@
         <activity
             android:name=".player.ui.PlayerActivity"
             android:exported="false"
-            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:theme="@style/Theme.AnimeSeven" />
         <!-- manual downloads run as a foreground worker of type dataSync -->

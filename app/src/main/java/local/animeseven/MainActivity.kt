@@ -1,5 +1,7 @@
 package local.animeseven
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -28,6 +30,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +85,23 @@ private val tabs = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    /** Series id the player asked to open (consumed once by [AppRoot]). */
+    private val pendingSeries = mutableStateOf<Int?>(null)
+
+    private fun readOpenSeries(i: Intent?) {
+        val id = i?.getIntExtra(EXTRA_OPEN_SERIES, 0) ?: 0
+        if (id > 0) {
+            pendingSeries.value = id
+            i?.removeExtra(EXTRA_OPEN_SERIES)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readOpenSeries(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -109,9 +129,10 @@ class MainActivity : ComponentActivity() {
                 .build()
         }
 
+        readOpenSeries(intent)
         setContent {
             AnimeSevenTheme {
-                AppRoot()
+                AppRoot(pendingSeries.value) { pendingSeries.value = null }
                 UpdatePrompt()
                 UpdateToast()
             }
@@ -121,6 +142,16 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         UpdateChecker.of(this).resumePendingInstall()
+    }
+
+    companion object {
+        const val EXTRA_OPEN_SERIES = "openSeries"
+
+        /** Brings the running app forward on the series page [seriesId] (anything above it, e.g. the player, is closed). */
+        fun openSeriesIntent(context: Context, seriesId: Int): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_SERIES, seriesId)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }
 
@@ -133,8 +164,14 @@ private fun NavHostController.goTab(route: String) {
 }
 
 @Composable
-private fun AppRoot() {
+private fun AppRoot(pendingSeries: Int?, onPendingConsumed: () -> Unit) {
     val nav = rememberNavController()
+    LaunchedEffect(pendingSeries) {
+        if (pendingSeries != null) {
+            nav.navigate("series/$pendingSeries")
+            onPendingConsumed()
+        }
+    }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val wide = LocalConfiguration.current.screenWidthDp >= 600

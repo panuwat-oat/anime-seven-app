@@ -68,6 +68,32 @@ fun playerLayoutFor(widthDp: Int, heightDp: Int): PlayerLayout = when {
     else -> PlayerLayout.Overlay
 }
 
+/**
+ * Portrait watch page (video on top, info + episode list below): only when the window itself is taller than
+ * wide and the app is not in split screen. Otherwise the full-screen player (landscape / split screen) is used.
+ */
+fun isWatchPage(widthDp: Int, heightDp: Int, multiWindow: Boolean): Boolean =
+    !multiWindow && widthDp > 0 && heightDp > widthDp
+
+/** Line under the watch page title: "anime-seven · พากย์ไทย · 1080p"; empty parts (and an unknown height) are left out. */
+fun watchSubtitle(source: String, lang: String, heightPx: Int): String =
+    listOf(source, lang, if (heightPx > 0) "${heightPx}p" else "").filter { it.isNotBlank() }.joinToString(" · ")
+
+/** Episodes of the watch page list: the current one and the ones after it (ascending), then the earlier ones, nearest first. */
+data class WatchEpisodes(val upcoming: List<Int>, val earlier: List<Int>)
+
+fun watchEpisodes(eps: List<Int>, current: Int): WatchEpisodes {
+    val sorted = eps.distinct().sorted()
+    return WatchEpisodes(sorted.filter { it >= current }, sorted.filter { it < current }.reversed())
+}
+
+/** Words on an episode row of the watch page. */
+fun episodeRowStatus(isCurrent: Boolean, watched: Boolean): String = when {
+    isCurrent -> "กำลังเล่น"
+    watched -> "ดูแล้ว"
+    else -> "ยังไม่ดู"
+}
+
 /** One audio rendition of the current stream (e.g. Thai / English dub). */
 data class AudioOption(val label: String, val language: String?, val selected: Boolean)
 

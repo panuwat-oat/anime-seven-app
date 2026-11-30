@@ -21,7 +21,6 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
@@ -83,7 +82,6 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
     val history by c.history.history.collectAsStateWithLifecycle()
     val autoNext by c.prefs.autoNext.collectAsStateWithLifecycle()
     val rate by c.prefs.playbackRate.collectAsStateWithLifecycle()
-    val landscape by c.prefs.forceLandscape.collectAsStateWithLifecycle()
     val cacheGb by c.prefs.cacheLimitGb.collectAsStateWithLifecycle()
     val used by c.prefetchStatus.totalBytes.collectAsStateWithLifecycle()
     val statuses by c.prefetchStatus.statuses.collectAsStateWithLifecycle()
@@ -150,15 +148,8 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
                     icon = Icons.Outlined.Speed,
                     title = "ความเร็วเริ่มต้น",
                     subtitle = "จำค่าที่ใช้ล่าสุดเอง",
-                    trailing = { Text(fmtRate(rate), color = text2, fontSize = 13.5.sp) },
-                )
-                Cell(
-                    icon = Icons.Outlined.ScreenRotation,
-                    title = "บังคับแนวนอนตอนเล่น",
-                    subtitle = "หมุนเองแม้ปิด auto-rotate",
                     last = true,
-                    trailing = { AppSwitch(landscape) { c.prefs.setForceLandscape(it) } },
-                    onClick = { c.prefs.setForceLandscape(!landscape) },
+                    trailing = { Text(fmtRate(rate), color = text2, fontSize = 13.5.sp) },
                 )
             }
 

@@ -41,6 +41,8 @@ import local.animeseven.player.PlayerFactory
 import local.animeseven.player.SkipController
 import local.animeseven.sync.SkipTimes
 import local.animeseven.sync.num
+import local.animeseven.ui.home.feedSourceOf
+import local.animeseven.ui.home.sourceName
 import kotlin.math.floor
 
 enum class Phase { Loading, Ready, Error }
@@ -67,6 +69,13 @@ data class UiState(
     val loadStep: Int = 0,
     val seriesTitle: String = "",
     val subtitle: String = "",
+    /** Full series title ("Swallowed Star มหาศึกล้างพิภพ") for the watch page; [seriesTitle] may be the short form. */
+    val fullTitle: String = "",
+    val seriesPoster: String = "",
+    /** "พากย์ไทย" / "ซับไทย" / "". */
+    val langLabel: String = "",
+    /** "anime-seven" / "YouTube · <channel>" / "FairyAnime" / "4hd.me". */
+    val sourceLabel: String = "",
     val ep: Int = 0,
     /** Name of the current episode ("ภาค 1 ตอน 3"); empty = "ตอนที่ <ep>". */
     val epLabel: String = "",
@@ -100,8 +109,8 @@ data class UiState(
 @UnstableApi
 class PlayerViewModel(
     app: Application,
-    private val slug: String,
-    private val seriesId: Int,
+    val slug: String,
+    val seriesId: Int,
     startEp: Int,
 ) : AndroidViewModel(app) {
     private val container = app.container
@@ -231,11 +240,8 @@ class PlayerViewModel(
                 val sameEp = prev != null && prev.ep == ep
                 val resume = if (sameEp && !prev.done) prev.pos else 0.0
                 // a compilation is one long clip: nothing to auto-skip
-                val st = history.skipFor(slug).let { if (episode.compilation) SkipTimes(0.0, 0.0) else it }.let {
-                    // per-episode times detected from the audio (catalog) beat the series-wide value
-                    SkipTimes(episode.opEnd?.toDouble() ?: it.introEnd, episode.edBeforeEnd?.toDouble() ?: it.outroSkip)
-                }
-                val introStart = if (episode.opEnd != null) (episode.opStart ?: 0).toDouble() else 0.0
+                val st = skipTimesOf(episode)
+                val introStart = introStartOf(episode)
                 history.update(
                     slug,
                     mapOf(
@@ -271,6 +277,9 @@ class PlayerViewModel(
                 _ui.update {
                     it.copy(
                         loadStep = 1, epLabel = episode.label, seriesTitle = if (isYoutube || isFairy) s.title else titleParts.first, subtitle = subtitle, episodes = eps, prevEp = prevN, nextEp = nextN,
+                        fullTitle = s.title, seriesPoster = s.posterUrl,
+                        langLabel = if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
+                        sourceLabel = sourceName(feedSourceOf(seriesId), s.channel.takeIf { c -> c.isNotBlank() }),
                         pageUrl = episode.url, introStart = introStart, introEnd = st.introEnd, outroSkip = st.outroSkip, startLabel = label,
                     )
                 }
@@ -320,6 +329,23 @@ class PlayerViewModel(
                 fail(e.message ?: "เกิดข้อผิดพลาดที่ไม่คาดคิด")
             }
         }
+    }
+
+    /** Effective OP/ED times of [episode]: per-episode (catalog, from the audio) beat the series-wide value; a compilation skips nothing. */
+    private fun skipTimesOf(episode: Episode): SkipTimes =
+        history.skipFor(slug).let { if (episode.compilation) SkipTimes(0.0, 0.0) else it }.let {
+            SkipTimes(episode.opEnd?.toDouble() ?: it.introEnd, episode.edBeforeEnd?.toDouble() ?: it.outroSkip)
+        }
+
+    private fun introStartOf(episode: Episode): Double = if (episode.opEnd != null) (episode.opStart ?: 0).toDouble() else 0.0
+
+    /** The skip times were edited (skip sheet): use them for the episode that is playing now. */
+    fun reloadSkipTimes() {
+        val episode = eps.firstOrNull { it.ep == _ui.value.ep } ?: return
+        val st = skipTimesOf(episode)
+        val start = introStartOf(episode)
+        _ui.update { it.copy(introStart = start, introEnd = st.introEnd, outroSkip = st.outroSkip) }
+        skip.reset(start, st.introEnd, st.outroSkip, posSec())
     }
 
     private fun fail(text: String) {

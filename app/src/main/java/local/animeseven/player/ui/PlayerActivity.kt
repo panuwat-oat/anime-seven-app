@@ -4,12 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -19,13 +22,15 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.util.UnstableApi
-import androidx.window.layout.WindowMetricsCalculator
+import local.animeseven.MainActivity
 import local.animeseven.container
 import local.animeseven.ui.theme.AnimeSevenTheme
-import kotlin.math.max
-import kotlin.math.min
 
-/** Full-screen landscape player. Start with [intent]. */
+/**
+ * Player. Window taller than wide (and not split screen) = portrait watch page (video on top, episodes below,
+ * system bars visible); otherwise full screen with immersive bars. The full-screen button forces landscape;
+ * back from that forced landscape returns to portrait instead of leaving. Start with [intent].
+ */
 @UnstableApi
 class PlayerActivity : ComponentActivity() {
     private val vm: PlayerViewModel by viewModels {
@@ -41,9 +46,23 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Landscape was forced by the full-screen button: back goes back to the portrait page. */
+    private var fullscreenForced = false
+
+    private val exitFullscreenOnBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = exitForcedFullscreen()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // dark status / navigation bars: the page is black even when the phone is in light mode
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
+        fullscreenForced = savedInstanceState?.getBoolean(STATE_FULLSCREEN) == true
+        exitFullscreenOnBack.isEnabled = fullscreenForced
+        onBackPressedDispatcher.addCallback(this, exitFullscreenOnBack)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = AudioManager.STREAM_MUSIC
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -58,7 +77,9 @@ class PlayerActivity : ComponentActivity() {
                 PlayerScreen(
                     vm = vm,
                     multiWindow = { isInMultiWindowMode },
-                    onBack = { finish() },
+                    onBack = { if (fullscreenForced) exitForcedFullscreen() else finish() },
+                    onFullscreen = ::enterForcedFullscreen,
+                    onOpenSeries = ::openSeriesPage,
                     onOpenWeb = { url ->
                         try {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -70,28 +91,49 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** Split screen: free orientation + visible system bars. Full screen: landscape + immersive (as before). */
-    private fun applyWindowMode() {
-        applyOrientation()
-        if (isInMultiWindowMode) showSystemBars() else hideSystemBars()
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_FULLSCREEN, fullscreenForced)
     }
 
-    // configChanges covers screenSize, so entering/leaving split screen and divider drags land here (no recreate).
+    private fun onWatchPage(cfg: Configuration = resources.configuration): Boolean =
+        isWatchPage(cfg.screenWidthDp, cfg.screenHeightDp, isInMultiWindowMode)
+
+    /**
+     * Orientation follows the sensor / the phone's own lock, except while the full-screen button has forced landscape.
+     * System bars: shown on the portrait page and in split screen, hidden (immersive) in full screen.
+     */
+    private fun applyWindowMode(cfg: Configuration = resources.configuration) {
+        val want =
+            if (fullscreenForced && !isInMultiWindowMode) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (requestedOrientation != want) requestedOrientation = want
+        if (isInMultiWindowMode || onWatchPage(cfg)) showSystemBars() else hideSystemBars()
+    }
+
+    // configChanges covers screenSize, so rotation, entering/leaving split screen and divider drags land here (no recreate).
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        applyWindowMode(newConfig)
+    }
+
+    private fun enterForcedFullscreen() {
+        fullscreenForced = true
+        exitFullscreenOnBack.isEnabled = true
         applyWindowMode()
     }
 
-    /** Landscape unless the user turned it off, the screen is nearly square (unfolded foldable) or we are in split screen. */
-    private fun applyOrientation() {
-        val b = WindowMetricsCalculator.getOrCreate().computeMaximumWindowMetrics(this).bounds
-        val w = b.width().toFloat()
-        val h = b.height().toFloat()
-        val aspect = if (min(w, h) > 0f) max(w, h) / min(w, h) else 2f
-        val force = !isInMultiWindowMode && container.prefs.forceLandscape.value && aspect >= 1.3f
-        val want =
-            if (force) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        if (requestedOrientation != want) requestedOrientation = want
+    private fun exitForcedFullscreen() {
+        fullscreenForced = false
+        exitFullscreenOnBack.isEnabled = false
+        applyWindowMode()
+    }
+
+    /** "หน้าเรื่อง": close the player and show that series' page in the main screen. */
+    private fun openSeriesPage() {
+        val id = vm.seriesId
+        if (id > 0) startActivity(MainActivity.openSeriesIntent(this, id))
+        finish()
     }
 
     private fun showSystemBars() {
@@ -108,7 +150,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && !isInMultiWindowMode) hideSystemBars()
+        if (hasFocus && !isInMultiWindowMode && !onWatchPage()) hideSystemBars()
     }
 
     // Player volume is remembered per device: entering the player applies the media volume used here last
@@ -146,6 +188,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_SLUG = "slug"
         const val EXTRA_SERIES_ID = "seriesId"
         const val EXTRA_EP = "ep"
+        private const val STATE_FULLSCREEN = "fullscreenForced"
 
         /** seriesId = anime-seven series id (`/3113/`), ep = episode number to play. */
         fun intent(context: Context, slug: String, seriesId: Int, ep: Int): Intent =

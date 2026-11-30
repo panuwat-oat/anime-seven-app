@@ -123,16 +123,26 @@ import local.animeseven.ui.theme.text2
 import local.animeseven.ui.theme.text3
 import kotlin.math.ceil
 
-private val Chrome = Color.Black.copy(alpha = 0.55f)
+internal val Chrome = Color.Black.copy(alpha = 0.55f)
 private val LoadingBg = Color(0xFF050506)
 
 @Composable
-fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+fun PlayerScreen(
+    vm: PlayerViewModel,
+    multiWindow: () -> Boolean,
+    onBack: () -> Unit,
+    onOpenWeb: (String) -> Unit,
+    onFullscreen: () -> Unit,
+    onOpenSeries: () -> Unit,
+) {
     val ui by vm.ui.collectAsState()
     val ad by vm.adShowing.collectAsState()
-    val cfg = LocalConfiguration.current // changes on split-screen enter/leave/resize (Activity is not recreated)
-    val layout = if (multiWindow()) playerLayoutFor(cfg.screenWidthDp, cfg.screenHeightDp) else PlayerLayout.Overlay
+    val cfg = LocalConfiguration.current // changes on rotation and split-screen enter/leave/resize (Activity is not recreated)
+    val multi = multiWindow()
+    val layout = if (multi) playerLayoutFor(cfg.screenWidthDp, cfg.screenHeightDp) else PlayerLayout.Overlay
     val panel = layout == PlayerLayout.Panel
+    // portrait window, not split screen: video on top, info + episode list below
+    val watch = isWatchPage(cfg.screenWidthDp, cfg.screenHeightDp, multi)
 
     var overlay by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
@@ -187,8 +197,8 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
 
         // YouTube ad: no overlay may cover the WebView, the user taps YouTube's own "skip ad"
         if (ad) AdOverlay(onBack) else when (ui.phase) {
-            Phase.Loading -> LoadingState(ui, onBack)
-            Phase.Error -> ErrorState(ui, onBack, onRetry = vm::retry, onWeb = { onOpenWeb(ui.pageUrl) })
+            Phase.Loading -> LoadingState(ui, onBack, compact = watch)
+            Phase.Error -> ErrorState(ui, onBack, onRetry = vm::retry, onWeb = { onOpenWeb(ui.pageUrl) }, compact = watch)
             Phase.Ready -> {
                 // gesture layer
                 Box(
@@ -221,7 +231,7 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
                 flash?.let { SeekFlash(it) }
 
                 // thin progress line when overlay hidden
-                if (panel || !(overlay && !locked)) {
+                if (!watch && (panel || !(overlay && !locked))) {
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp)
                             .background(Color.White.copy(alpha = 0.15f)),
@@ -233,7 +243,7 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
                 }
 
                 AnimatedVisibility(
-                    visible = overlay && !locked && !panel,
+                    visible = overlay && !locked && !panel && !watch,
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) {
@@ -248,6 +258,16 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
                         onAudioMenu = { audioMenu = it },
                         qualityMenu = qualityMenu,
                         onQualityMenu = { qualityMenu = it },
+                        onTouch = { touch++ },
+                    )
+                }
+
+                if (watch) {
+                    WatchOverlay(
+                        ui = ui, vm = vm, visible = overlay,
+                        onBack = onBack, onFullscreen = onFullscreen,
+                        rateMenu = rateMenu, onRateMenu = { rateMenu = it },
+                        qualityMenu = qualityMenu, onQualityMenu = { qualityMenu = it },
                         onTouch = { touch++ },
                     )
                 }
@@ -268,17 +288,17 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
                 }
 
                 ui.pill?.let { p ->
-                    SkipPill(p, Modifier.align(Alignment.TopCenter), onAction = { vm.onPillAction(p) })
+                    SkipPill(p, Modifier.align(Alignment.TopCenter), onAction = { vm.onPillAction(p) }, compact = watch)
                 }
 
                 ui.upNext?.let { u ->
                     UpNextCard(
                         u, Modifier.align(Alignment.BottomEnd),
-                        onCredits = vm::cancelUpNext, onPlayNow = vm::playUpNextNow,
+                        onCredits = vm::cancelUpNext, onPlayNow = vm::playUpNextNow, compact = watch,
                     )
                 }
 
-                if (showEpisodes && !panel) {
+                if (showEpisodes && !panel && !watch) {
                     EpisodeSheet(
                         ui = ui,
                         onDismiss = { showEpisodes = false },
@@ -300,13 +320,15 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
                 )
             }
         }
+    } else if (watch) {
+        WatchPage(ui, vm, onOpenSeries, video)
     } else {
         Box(Modifier.fillMaxSize().background(Color.Black)) { video() }
     }
 }
 
 @Composable
-private fun safeInsets(
+internal fun safeInsets(
     start: androidx.compose.ui.unit.Dp = 0.dp,
     top: androidx.compose.ui.unit.Dp = 0.dp,
     end: androidx.compose.ui.unit.Dp = 0.dp,
@@ -324,7 +346,7 @@ private fun safeInsets(
 
 // ------------------------------------------------------------------ controls overlay (3a)
 
-private fun epName(ui: UiState) = ui.epLabel.ifBlank { "ตอนที่ ${ui.ep}" }
+internal fun epName(ui: UiState) = ui.epLabel.ifBlank { "ตอนที่ ${ui.ep}" }
 
 @Composable
 private fun SourceChip(label: String) {
@@ -468,24 +490,41 @@ private fun Controls(
 }
 
 @Composable
-private fun RateButton(ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, onRateMenu: (Boolean) -> Unit, onTouch: () -> Unit) {
+internal fun RateButton(ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, onRateMenu: (Boolean) -> Unit, onTouch: () -> Unit) {
     Box {
         Pillbtn(formatRate(ui.rate), Icons.Rounded.Speed, onClick = { onRateMenu(true); onTouch() })
         DropdownMenu(rateMenu, { onRateMenu(false); onTouch() }, containerColor = surface3) {
-            PLAYBACK_RATES.forEach { r ->
-                val sel = abs(r - ui.rate) < 0.01f
-                DropdownMenuItem(
-                    text = { Text(formatRate(r), color = if (sel) accent else text, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal) },
-                    onClick = { vm.setRate(r); onRateMenu(false); onTouch() },
-                )
-            }
+            RateMenuItems(ui, vm) { onRateMenu(false); onTouch() }
         }
+    }
+}
+
+/** Speed choices; [onDone] runs after one is picked. */
+@Composable
+internal fun RateMenuItems(ui: UiState, vm: PlayerViewModel, onDone: () -> Unit) {
+    PLAYBACK_RATES.forEach { r ->
+        val sel = abs(r - ui.rate) < 0.01f
+        DropdownMenuItem(
+            text = { Text(formatRate(r), color = if (sel) accent else text, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal) },
+            onClick = { vm.setRate(r); onDone() },
+        )
+    }
+}
+
+/** Audio choices; [onDone] runs after one is picked. */
+@Composable
+internal fun AudioMenuItems(ui: UiState, vm: PlayerViewModel, onDone: () -> Unit) {
+    ui.audioTracks.forEachIndexed { i, a ->
+        DropdownMenuItem(
+            text = { Text(a.label, color = if (a.selected) accent else text, fontWeight = if (a.selected) FontWeight.SemiBold else FontWeight.Normal) },
+            onClick = { vm.setAudio(i); onDone() },
+        )
     }
 }
 
 /** Video quality choice ("1080p" / "อัตโนมัติ · 360p"); only shown when the stream has more than one video rendition. */
 @Composable
-private fun QualityButton(ui: UiState, vm: PlayerViewModel, open: Boolean, onOpen: (Boolean) -> Unit, onTouch: () -> Unit) {
+internal fun QualityButton(ui: UiState, vm: PlayerViewModel, open: Boolean, onOpen: (Boolean) -> Unit, onTouch: () -> Unit) {
     if (vm.isYoutube || !hasQualityChoice(ui.videoHeights)) return
     val cur = currentHeightOf(ui.videoHeight, ui.quality, ui.videoHeights)
     Box {
@@ -520,12 +559,7 @@ private fun AudioButton(ui: UiState, vm: PlayerViewModel, open: Boolean, onOpen:
             Icons.Rounded.Audiotrack, onClick = { onOpen(true); onTouch() },
         )
         DropdownMenu(open, { onOpen(false); onTouch() }, containerColor = surface3) {
-            ui.audioTracks.forEachIndexed { i, a ->
-                DropdownMenuItem(
-                    text = { Text(a.label, color = if (a.selected) accent else text, fontWeight = if (a.selected) FontWeight.SemiBold else FontWeight.Normal) },
-                    onClick = { vm.setAudio(i); onOpen(false); onTouch() },
-                )
-            }
+            AudioMenuItems(ui, vm) { onOpen(false); onTouch() }
         }
     }
 }
@@ -628,7 +662,7 @@ private fun ControlsPanel(
 }
 
 @Composable
-private fun IconBtn(
+internal fun IconBtn(
     icon: ImageVector,
     desc: String,
     modifier: Modifier = Modifier,
@@ -766,9 +800,9 @@ private fun BoxScope.SeekFlash(f: Flash) {
 }
 
 @Composable
-private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit) {
+private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit, compact: Boolean = false) {
     Row(
-        modifier.padding(safeInsets(top = 14.dp)).clip(RoundedCornerShape(28.dp))
+        modifier.padding(safeInsets(top = if (compact) 6.dp else 14.dp)).clip(RoundedCornerShape(28.dp))
             .background(Color(0xE60C0C0D)).border(1.dp, lineStrong, RoundedCornerShape(28.dp))
             .padding(start = 16.dp, end = if (p.action != null) 6.dp else 16.dp)
             .heightIn(min = 48.dp),
@@ -788,11 +822,11 @@ private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit) {
 }
 
 @Composable
-private fun UpNextCard(u: UpNext, modifier: Modifier, onCredits: () -> Unit, onPlayNow: () -> Unit) {
+private fun UpNextCard(u: UpNext, modifier: Modifier, onCredits: () -> Unit, onPlayNow: () -> Unit, compact: Boolean = false) {
     val secs = ceil((1f - u.progress) * (PlayerViewModel.UP_NEXT_MS / 1000f)).toInt().coerceAtLeast(1)
     val manual = u.manual
     Row(
-        modifier.padding(safeInsets(end = 20.dp, bottom = 28.dp)).widthIn(max = 380.dp)
+        modifier.padding(safeInsets(end = if (compact) 10.dp else 20.dp, bottom = if (compact) 10.dp else 28.dp)).widthIn(max = 380.dp)
             .clip(RoundedCornerShape(16.dp)).background(Color(0xF00C0C0D))
             .border(1.dp, lineStrong, RoundedCornerShape(16.dp)).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -812,7 +846,7 @@ private fun UpNextCard(u: UpNext, modifier: Modifier, onCredits: () -> Unit, onP
         Column(Modifier.weight(1f, fill = false)) {
             Text(if (manual) "ถึงช่วง ED แล้ว" else "ตอนถัดไปใน $secs วิ", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Text("ตอนที่ ${u.ep}", color = text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text("ข้าม ED + ตัวอย่างตอนหน้า", color = text3, fontSize = 12.sp)
+            if (!compact) Text("ข้าม ED + ตัวอย่างตอนหน้า", color = text3, fontSize = 12.sp)
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BtnLabel(if (manual) "ดูต่อ" else "ดูเครดิต", null, filled = false, onClick = onCredits)
                 BtnLabel(if (manual) "ตอนถัดไป" else "เล่นเลย", Icons.Rounded.PlayArrow, filled = true, onClick = onPlayNow)
@@ -875,13 +909,14 @@ private fun EpisodeSheet(ui: UiState, onDismiss: () -> Unit, onPick: (Int) -> Un
 // ------------------------------------------------------------------ loading (3d) / error (3e)
 
 @Composable
-private fun TopBackBar(ui: UiState, onBack: () -> Unit, modifier: Modifier = Modifier) {
+private fun TopBackBar(ui: UiState, onBack: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     Row(
         modifier.fillMaxWidth().padding(safeInsets(start = 8.dp, top = 4.dp, end = 8.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
-        Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+        // on the portrait page the title is right under the video
+        if (!compact) Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             if (ui.seriesTitle.isNotBlank()) {
                 Text("${ui.seriesTitle} · ${epName(ui)}", color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -894,17 +929,17 @@ private fun TopBackBar(ui: UiState, onBack: () -> Unit, modifier: Modifier = Mod
 }
 
 @Composable
-private fun LoadingState(ui: UiState, onBack: () -> Unit) {
+private fun LoadingState(ui: UiState, onBack: () -> Unit, compact: Boolean = false) {
     Box(Modifier.fillMaxSize().background(LoadingBg).pointerInput(Unit) {}) {
-        TopBackBar(ui, onBack, Modifier.align(Alignment.TopCenter))
+        TopBackBar(ui, onBack, Modifier.align(Alignment.TopCenter), compact)
         Column(
             Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 14.dp),
         ) {
-            CircularProgressIndicator(color = accent, strokeWidth = 3.dp, modifier = Modifier.size(40.dp))
-            Text("กำลังเตรียมตอนที่ ${ui.ep}…", color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(color = accent, strokeWidth = 3.dp, modifier = Modifier.size(if (compact) 28.dp else 40.dp))
+            Text("กำลังเตรียมตอนที่ ${ui.ep}…", color = text, fontSize = if (compact) 13.sp else 15.sp, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 8.dp)) {
                 Step("เปิดหน้าตอน", ui.loadStep, 0)
                 Step("หาลิงก์วิดีโอจากตัวเล่นที่ 1", ui.loadStep, 1)
                 Step(ui.startLabel.ifBlank { "เริ่มเล่น" }, ui.loadStep, 2)
@@ -936,22 +971,27 @@ private fun Step(label: String, current: Int, index: Int) {
 }
 
 @Composable
-private fun ErrorState(ui: UiState, onBack: () -> Unit, onRetry: () -> Unit, onWeb: () -> Unit) {
+private fun ErrorState(ui: UiState, onBack: () -> Unit, onRetry: () -> Unit, onWeb: () -> Unit, compact: Boolean = false) {
     Box(Modifier.fillMaxSize().background(LoadingBg).pointerInput(Unit) {}) {
-        TopBackBar(ui, onBack, Modifier.align(Alignment.TopCenter))
+        TopBackBar(ui, onBack, Modifier.align(Alignment.TopCenter), compact)
         Column(
-            Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+            Modifier.align(Alignment.Center).padding(horizontal = if (compact) 16.dp else 32.dp).padding(top = if (compact) 36.dp else 0.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
         ) {
-            Box(
-                Modifier.size(56.dp).clip(CircleShape).background(errSoft),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.ErrorOutline, null, tint = err, modifier = Modifier.size(28.dp)) }
-            Text("เล่นตอนนี้ไม่ได้", color = text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(ui.errorText, color = text2, fontSize = 13.sp, modifier = Modifier.widthIn(max = 420.dp),
+            if (compact) {
+                Icon(Icons.Rounded.ErrorOutline, null, tint = err, modifier = Modifier.size(26.dp))
+            } else {
+                Box(
+                    Modifier.size(56.dp).clip(CircleShape).background(errSoft),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.ErrorOutline, null, tint = err, modifier = Modifier.size(28.dp)) }
+            }
+            Text("เล่นตอนนี้ไม่ได้", color = text, fontSize = if (compact) 14.sp else 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(ui.errorText, color = text2, fontSize = if (compact) 12.sp else 13.sp, modifier = Modifier.widthIn(max = 420.dp),
+                maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.padding(top = if (compact) 2.dp else 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ErrBtn("ลองใหม่", Icons.Rounded.Refresh, filled = true, onClick = onRetry)
                 ErrBtn("เปิดในหน้าเว็บ", Icons.Rounded.Public, filled = false, onClick = onWeb)
             }

@@ -97,10 +97,6 @@ class AppPrefs(context: Context) {
     val autoNext: StateFlow<Boolean> = _autoNext.asStateFlow()
     fun setAutoNext(v: Boolean) { sp.edit().putBoolean("autoNext", v).apply(); _autoNext.value = v }
 
-    private val _forceLandscape = MutableStateFlow(sp.getBoolean("forceLandscape", true))
-    val forceLandscape: StateFlow<Boolean> = _forceLandscape.asStateFlow()
-    fun setForceLandscape(v: Boolean) { sp.edit().putBoolean("forceLandscape", v).apply(); _forceLandscape.value = v }
-
     /** Takes effect on next app start (cache evictor is built once). */
     /** Automatic prefetch of the next episodes (Wi-Fi only). Off = [local.animeseven.download.PrefetchWorker] does nothing. */
     private val _prefetchAuto = MutableStateFlow(sp.getBoolean("prefetchAuto", true))

@@ -139,3 +139,31 @@ class QualityFormatTest {
         assertEquals("กำลังโหลด 1080p… เน็ตช้าเลือก 360p ได้ที่ปุ่มบนขวา", slowNetHint(1080, 360))
     }
 }
+
+class WatchPageTest {
+    @Test fun watchPage_onlyWhenTallerThanWide_andNotSplitScreen() {
+        org.junit.Assert.assertTrue(isWatchPage(360, 780, false))
+        org.junit.Assert.assertFalse(isWatchPage(780, 360, false))
+        org.junit.Assert.assertFalse(isWatchPage(500, 500, false))
+        org.junit.Assert.assertFalse(isWatchPage(360, 780, true))
+        org.junit.Assert.assertFalse(isWatchPage(0, 780, false))
+    }
+
+    @Test fun subtitle_dropsEmptyParts() {
+        assertEquals("anime-seven · ซับไทย · 1080p", watchSubtitle("anime-seven", "ซับไทย", 1080))
+        assertEquals("FairyAnime", watchSubtitle("FairyAnime", "", 0))
+    }
+
+    @Test fun episodes_currentAndLaterAscending_thenEarlierNearestFirst() {
+        val w = watchEpisodes(listOf(5, 1, 3, 2, 4, 3), 3)
+        assertEquals(listOf(3, 4, 5), w.upcoming)
+        assertEquals(listOf(2, 1), w.earlier)
+        assertEquals(emptyList<Int>(), watchEpisodes(listOf(1, 2), 1).earlier)
+    }
+
+    @Test fun rowStatus() {
+        assertEquals("กำลังเล่น", episodeRowStatus(true, true))
+        assertEquals("ดูแล้ว", episodeRowStatus(false, true))
+        assertEquals("ยังไม่ดู", episodeRowStatus(false, false))
+    }
+}
