@@ -274,7 +274,7 @@ class PlayerViewModel(
 
                 val src = when {
                     isYoutube -> null
-                    else -> takePrefetch(ep) ?: resolveSource(episode)
+                    else -> takePrefetch(ep) ?: sourceFor(ep, episode)
                 }
                 _ui.update { it.copy(loadStep = 2) }
 
@@ -336,6 +336,24 @@ class PlayerViewModel(
             } catch (e: Exception) {
                 null
             }
+        }
+    }
+
+    /**
+     * Downloaded episode (auto or manual) with a saved playlist URL: with no network, play it straight
+     * from the cache; online, resolve as usual and fall back to the saved URL if that fails.
+     */
+    private suspend fun sourceFor(ep: Int, episode: Episode): VideoSource {
+        val saved = container.prefetchStatus.statusFor(slug, ep)
+            ?.takeIf { it.state == local.animeseven.download.EpState.Done && it.offlineUri.isNotEmpty() }
+            ?.let { VideoSource(it.offlineUri, null, null, null) }
+        if (saved != null && !local.animeseven.download.Downloads.isOnline(container.app)) return saved
+        return try {
+            resolveSource(episode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            saved ?: throw e
         }
     }
 

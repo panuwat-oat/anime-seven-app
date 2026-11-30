@@ -50,6 +50,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import local.animeseven.ui.downloads.DownloadsScreen
 import local.animeseven.ui.home.HomeScreen
 import local.animeseven.ui.search.SearchScreen
 import local.animeseven.ui.series.SeriesPane
@@ -76,6 +77,7 @@ private val tabs = listOf(
 )
 
 private const val SERIES_ROUTE = "series/{id}"
+private const val DOWNLOADS_ROUTE = "downloads"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -153,9 +155,15 @@ private fun AppRoot() {
                 )
             }
             composable("search") { SearchScreen(onOpenSeries = { nav.navigate("series/$it") }) }
-            composable("settings") { SettingsScreen() }
+            composable("settings") { SettingsScreen(onOpenDownloads = { nav.navigate(DOWNLOADS_ROUTE) }) }
+            composable(DOWNLOADS_ROUTE) {
+                DownloadsScreen(onBack = { nav.popBackStack() }, onOpenSeries = { nav.navigate("series/$it") })
+            }
             composable(SERIES_ROUTE, arguments = listOf(navArgument("id") { type = NavType.IntType })) { e ->
-                SeriesPane(e.arguments?.getInt("id") ?: 0, inline = false, onBack = { nav.popBackStack() })
+                SeriesPane(
+                    e.arguments?.getInt("id") ?: 0, inline = false, onBack = { nav.popBackStack() },
+                    onOpenDownloads = { nav.navigate(DOWNLOADS_ROUTE) },
+                )
             }
         }
     }

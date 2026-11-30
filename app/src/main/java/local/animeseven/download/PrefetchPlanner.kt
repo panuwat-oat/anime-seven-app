@@ -33,6 +33,8 @@ object PrefetchPlanner {
         episodesBySlug: Map<String, List<Episode>>,
         now: Long,
         maxTotal: Int = MAX_TOTAL,
+        /** Episodes to leave out entirely (e.g. downloaded by hand); they do not count towards [maxTotal]. */
+        exclude: (slug: String, ep: Int) -> Boolean = { _, _ -> false },
     ): List<PlannedEpisode> {
         val out = ArrayList<PlannedEpisode>()
         for ((slug, rec) in candidates(history, now)) {
@@ -44,6 +46,7 @@ object PrefetchPlanner {
             wanted += eps.filter { it.ep > current }.take(NEXT_COUNT)
             for (e in wanted) {
                 if (e.ep in watched) continue
+                if (exclude(slug, e.ep)) continue
                 if (out.size >= maxTotal) return out
                 out += PlannedEpisode(slug, e.ep, e.playId, e.url)
             }
@@ -66,6 +69,10 @@ object PrefetchPlanner {
             ep !in keep
         }
     }
+
+    /** Finished downloads the prefetcher may manage: everything except what the user downloaded by hand. */
+    fun autoHeld(statuses: Map<String, EpStatus>): List<Pair<String, Int>> =
+        statuses.filter { (_, v) -> v.state == EpState.Done && !v.manual }.mapNotNull { (k, _) -> parseKey(k) }
 
     fun key(slug: String, ep: Int): String = "$slug#$ep"
 

@@ -76,7 +76,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
     val c = LocalContext.current.container
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val sync by c.gist.state.collectAsStateWithLifecycle()
@@ -167,8 +167,14 @@ fun SettingsScreen() {
                 Cell(
                     icon = Icons.Outlined.CloudDone,
                     title = "พื้นที่ที่ใช้",
-                    subtitle = "โหลดล่วงหน้าแล้ว ${statuses.values.count { it.state == EpState.Done }} ตอน",
-                    trailing = { Text("${fmtGb(used)} / $cacheGb GB", color = text2, fontSize = 13.5.sp) },
+                    subtitle = "โหลดไว้แล้ว ${statuses.values.count { it.state == EpState.Done }} ตอน",
+                    onClick = onOpenDownloads,
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${fmtGb(used)} / $cacheGb GB", color = text2, fontSize = 13.5.sp)
+                            Chevron()
+                        }
+                    },
                 )
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -238,7 +244,7 @@ private fun fmtGb(bytes: Long): String = DecimalFormat("0.0", DecimalFormatSymbo
 private fun fmtRate(v: Float): String = DecimalFormat("0.##", DecimalFormatSymbols(Locale.US)).format(v) + "×"
 
 @Composable
-private fun GroupTitle(title: String) {
+internal fun GroupTitle(title: String) {
     Text(
         title, color = text3, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
@@ -246,7 +252,7 @@ private fun GroupTitle(title: String) {
 }
 
 @Composable
-private fun Group(content: @Composable () -> Unit) {
+internal fun Group(content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp).fillMaxWidth().clip(shape).background(surface).border(1.dp, line, shape)) {
         content()
@@ -254,19 +260,19 @@ private fun Group(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun IconBox(icon: ImageVector, bg: Color, tint: Color) {
+internal fun IconBox(icon: ImageVector, bg: Color, tint: Color) {
     Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(bg), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(18.dp), tint = tint)
     }
 }
 
 @Composable
-private fun Chevron() {
+internal fun Chevron() {
     Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = text3)
 }
 
 @Composable
-private fun Cell(
+internal fun Cell(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -295,7 +301,7 @@ private fun Cell(
 }
 
 @Composable
-private fun AppSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun AppSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     Switch(
         checked = checked,
         onCheckedChange = onChange,

@@ -5,7 +5,6 @@ import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -17,6 +16,9 @@ import local.animeseven.data.AnimeSevenClient
 import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
 import local.animeseven.data.YtCatalog
+import local.animeseven.download.Downloads
+import local.animeseven.download.PinStore
+import local.animeseven.download.PinnedLruEvictor
 import local.animeseven.download.Prefetch
 import local.animeseven.download.PrefetchStatus
 import local.animeseven.sync.GistSync
@@ -48,11 +50,14 @@ class AppContainer(val app: Application) {
     val gist = GistSync(history, secrets, okHttp, scope)
     val prefs = AppPrefs(app)
 
-    /** Video cache: stripped TS segments, LRU, size from settings (default 25 GB). Used for playback and prefetch (T8). */
+    /** Cache keys of manually downloaded episodes (filesDir/pins.json); must exist before [mediaCache]. */
+    val pins = PinStore(File(app.filesDir, "pins.json"))
+
+    /** Video cache: stripped TS segments, LRU (pinned = manual downloads are skipped), size from settings (default 25 GB). Used for playback and prefetch (T8). */
     val mediaCache: SimpleCache by lazy {
         SimpleCache(
             File(app.filesDir, "media-cache"),
-            LeastRecentlyUsedCacheEvictor(prefs.cacheLimitGb.value * 1024L * 1024L * 1024L),
+            PinnedLruEvictor(prefs.cacheLimitGb.value * 1024L * 1024L * 1024L, pins::isPinned),
             StandaloneDatabaseProvider(app),
         )
     }
@@ -67,6 +72,7 @@ class AppContainer(val app: Application) {
         FourHdCatalog.init(app, okHttp, scope)
         FairyCatalog.init(app, okHttp, scope)
         Prefetch.start(this)
+        Downloads.resumeAtStart(this)
     }
 }
 
@@ -92,6 +98,21 @@ class AppPrefs(context: Context) {
     fun setForceLandscape(v: Boolean) { sp.edit().putBoolean("forceLandscape", v).apply(); _forceLandscape.value = v }
 
     /** Takes effect on next app start (cache evictor is built once). */
+    /** Automatic prefetch of the next episodes (Wi-Fi only). Off = [local.animeseven.download.PrefetchWorker] does nothing. */
+    private val _prefetchAuto = MutableStateFlow(sp.getBoolean("prefetchAuto", true))
+    val prefetchAuto: StateFlow<Boolean> = _prefetchAuto.asStateFlow()
+    fun setPrefetchAuto(v: Boolean) { sp.edit().putBoolean("prefetchAuto", v).apply(); _prefetchAuto.value = v }
+
+    /** Manual downloads may use mobile data without asking. */
+    private val _downloadMetered = MutableStateFlow(sp.getBoolean("downloadMetered", false))
+    val downloadMetered: StateFlow<Boolean> = _downloadMetered.asStateFlow()
+    fun setDownloadMetered(v: Boolean) { sp.edit().putBoolean("downloadMetered", v).apply(); _downloadMetered.value = v }
+
+    /** The notification permission was already asked for (first manual download, Android 13+). */
+    var notificationAsked: Boolean
+        get() = sp.getBoolean("notificationAsked", false)
+        set(v) { sp.edit().putBoolean("notificationAsked", v).apply() }
+
     private val _cacheLimitGb = MutableStateFlow(sp.getInt("cacheLimitGb", 25))
     val cacheLimitGb: StateFlow<Int> = _cacheLimitGb.asStateFlow()
     fun setCacheLimitGb(v: Int) { sp.edit().putInt("cacheLimitGb", v).apply(); _cacheLimitGb.value = v }
