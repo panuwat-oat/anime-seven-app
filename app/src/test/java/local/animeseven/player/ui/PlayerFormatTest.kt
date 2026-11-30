@@ -80,3 +80,62 @@ class SplitTitleTest {
         assertEquals("Deutsch", audioShortName("de", "Deutsch"))
     }
 }
+
+class QualityFormatTest {
+    private val hs = listOf(1080, 360)
+
+    @Test fun heightsDistinctDescending() {
+        assertEquals(listOf(1080, 720, 360), videoHeightsOf(listOf(360, 1080, 720, 1080, 0, -1)))
+        assertEquals(emptyList<Int>(), videoHeightsOf(listOf(0)))
+        assertEquals(false, hasQualityChoice(listOf(1080)))
+        assertEquals(true, hasQualityChoice(hs))
+    }
+
+    @Test fun currentHeight() {
+        assertEquals(360, currentHeightOf(360, QualityChoice.Auto, hs))
+        assertEquals(1080, currentHeightOf(0, QualityChoice.Best, hs))
+        assertEquals(720, currentHeightOf(0, QualityChoice.Fixed(720), hs))
+        assertEquals(0, currentHeightOf(0, QualityChoice.Auto, hs))
+    }
+
+    @Test fun pillLabel() {
+        assertEquals("1080p", qualityPillLabel(QualityChoice.Best, hs, 360))
+        assertEquals("360p", qualityPillLabel(QualityChoice.Fixed(360), hs, 360))
+        assertEquals("อัตโนมัติ · 360p", qualityPillLabel(QualityChoice.Auto, hs, 360))
+        assertEquals("อัตโนมัติ", qualityPillLabel(QualityChoice.Auto, hs, 0))
+    }
+
+    @Test fun menuDefault() {
+        val m = qualityMenuItems(hs, QualityChoice.Best, 1080)
+        assertEquals(listOf("ชัดสุด · 1080p", "360p", "อัตโนมัติ"), m.map { it.label })
+        assertEquals(listOf("ค่าเริ่มต้น", "ประหยัดเน็ต", "ตามความเร็วเน็ต"), m.map { it.hint })
+        assertEquals(listOf(true, false, false), m.map { it.selected })
+        assertEquals(listOf(QualityChoice.Best, QualityChoice.Fixed(360), QualityChoice.Auto), m.map { it.choice })
+    }
+
+    @Test fun menuFixedAndAuto() {
+        assertEquals(listOf(false, true, false), qualityMenuItems(hs, QualityChoice.Fixed(360), 360).map { it.selected })
+        val auto = qualityMenuItems(hs, QualityChoice.Auto, 360)
+        assertEquals(listOf(false, false, true), auto.map { it.selected })
+        assertEquals("ตอนนี้ 360p", auto.last().hint)
+        assertEquals("ตามความเร็วเน็ต", qualityMenuItems(hs, QualityChoice.Auto, 0).last().hint)
+    }
+
+    @Test fun menuThreeRenditions() {
+        val m = qualityMenuItems(listOf(1080, 720, 360), QualityChoice.Best, 1080)
+        assertEquals(listOf("ชัดสุด · 1080p", "720p", "360p", "อัตโนมัติ"), m.map { it.label })
+        assertEquals(listOf("ค่าเริ่มต้น", "", "ประหยัดเน็ต", "ตามความเร็วเน็ต"), m.map { it.hint })
+        assertEquals(emptyList<QualityMenuItem>(), qualityMenuItems(emptyList(), QualityChoice.Best, 0))
+    }
+
+    @Test fun slowNetHint() {
+        assertEquals(true, shouldHintSlowNet(QualityChoice.Best, hs, 1080, 4001, false))
+        assertEquals(false, shouldHintSlowNet(QualityChoice.Best, hs, 1080, 4000, false)) // not over 4 s
+        assertEquals(false, shouldHintSlowNet(QualityChoice.Best, hs, 1080, 9000, true)) // once per episode
+        assertEquals(false, shouldHintSlowNet(QualityChoice.Auto, hs, 360, 9000, false))
+        assertEquals(false, shouldHintSlowNet(QualityChoice.Fixed(360), hs, 360, 9000, false)) // already lowest
+        assertEquals(false, shouldHintSlowNet(QualityChoice.Best, listOf(1080), 1080, 9000, false))
+        assertEquals(true, shouldHintSlowNet(QualityChoice.Fixed(720), listOf(1080, 720, 360), 720, 9000, false))
+        assertEquals("กำลังโหลด 1080p… เน็ตช้าเลือก 360p ได้ที่ปุ่มบนขวา", slowNetHint(1080, 360))
+    }
+}

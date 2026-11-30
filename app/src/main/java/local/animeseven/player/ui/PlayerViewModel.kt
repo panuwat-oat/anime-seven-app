@@ -8,6 +8,7 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -87,6 +88,12 @@ data class UiState(
     val upNext: UpNext? = null,
     /** Audio renditions of the current stream; the player only offers a choice when there is more than one. */
     val audioTracks: List<AudioOption> = emptyList(),
+    /** Distinct video heights of the current stream, highest first; the quality picker needs more than one. */
+    val videoHeights: List<Int> = emptyList(),
+    /** Quality for the current episode only (reset to [QualityChoice.Best] on every load). */
+    val quality: QualityChoice = QualityChoice.Best,
+    /** Height of the picture on screen now (0 = unknown). */
+    val videoHeight: Int = 0,
 )
 
 @UnstableApi
@@ -125,6 +132,11 @@ class PlayerViewModel(
     private var pillSeq = 0L
     private var lastSaveAt = 0L
 
+    /** Elapsed-realtime when the current continuous buffering began (0 = not buffering). */
+    private var bufferingSince = 0L
+    private var slowHintShown = false
+    private var slowHintPillId = 0L
+
     private var prefetchEp: Int? = null
     private var prefetchJob: Deferred<VideoSource?>? = null
 
@@ -132,11 +144,20 @@ class PlayerViewModel(
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
                 Player.STATE_READY -> {
+                    bufferingSince = 0L
+                    if (slowHintPillId != 0L) dismissPill(slowHintPillId)
+                    slowHintPillId = 0L
                     _ui.update { it.copy(buffering = false, phase = if (it.phase == Phase.Loading) Phase.Ready else it.phase) }
                     prefetchNext()
                 }
-                Player.STATE_BUFFERING -> _ui.update { it.copy(buffering = true) }
-                Player.STATE_ENDED -> onEnded()
+                Player.STATE_BUFFERING -> {
+                    if (bufferingSince == 0L) bufferingSince = SystemClock.elapsedRealtime()
+                    _ui.update { it.copy(buffering = true) }
+                }
+                Player.STATE_ENDED -> {
+                    bufferingSince = 0L
+                    onEnded()
+                }
                 else -> Unit
             }
         }
@@ -147,7 +168,15 @@ class PlayerViewModel(
 
         override fun onTracksChanged(tracks: Tracks) {
             val audio = audioOptionsOf(tracks)
-            _ui.update { if (it.audioTracks == audio) it else it.copy(audioTracks = audio) }
+            val heights = videoHeightsOf(videoTracksOf(tracks).map { it.third })
+            _ui.update {
+                if (it.audioTracks == audio && it.videoHeights == heights) it
+                else it.copy(audioTracks = audio, videoHeights = heights)
+            }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            _ui.update { if (it.videoHeight == videoSize.height) it else it.copy(videoHeight = videoSize.height) }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -178,9 +207,10 @@ class PlayerViewModel(
             it.copy(
                 phase = Phase.Loading, loadStep = 0, ep = ep, errorText = "", pill = null,
                 posSec = 0.0, durSec = 0.0, bufferedSec = 0.0, playing = false, buffering = false,
-                startLabel = "",
+                startLabel = "", quality = QualityChoice.Best, videoHeights = emptyList(), videoHeight = 0,
             )
         }
+        resetQuality()
         loadJob = viewModelScope.launch {
             try {
                 val s = series ?: client.series(seriesId).also {
@@ -335,6 +365,42 @@ class PlayerViewModel(
         player.trackSelectionParameters = b.build()
     }
 
+    /** (group, track index, height) of every supported video rendition. */
+    private fun videoTracksOf(tracks: Tracks): List<Triple<Tracks.Group, Int, Int>> =
+        tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.flatMap { g ->
+            (0 until g.length).filter { g.isTrackSupported(it) }.map { Triple(g, it, g.getTrackFormat(it).height) }
+        }
+
+    /** New episode / new player: sharpest rendition, no fixed video track. Audio overrides are left alone. */
+    private fun resetQuality() {
+        slowHintShown = false
+        slowHintPillId = 0L
+        bufferingSince = 0L
+        if (isYoutube) return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .setForceHighestSupportedBitrate(true)
+            .build()
+    }
+
+    /** Quality picker: [QualityChoice.Best] = sharpest, [QualityChoice.Fixed] = that height, [QualityChoice.Auto] = adaptive. */
+    fun setQuality(choice: QualityChoice) {
+        if (isYoutube) return
+        val b = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+        when (choice) {
+            QualityChoice.Best -> b.setForceHighestSupportedBitrate(true)
+            QualityChoice.Auto -> b.setForceHighestSupportedBitrate(false)
+            is QualityChoice.Fixed -> {
+                val t = videoTracksOf(player.currentTracks).filter { it.third == choice.height }
+                    .maxByOrNull { it.first.getTrackFormat(it.second).bitrate } ?: return
+                b.setForceHighestSupportedBitrate(false)
+                    .setOverrideForType(TrackSelectionOverride(t.first.mediaTrackGroup, t.second))
+            }
+        }
+        player.trackSelectionParameters = b.build()
+        _ui.update { it.copy(quality = choice) }
+    }
+
     private suspend fun takePrefetch(ep: Int): VideoSource? {
         if (prefetchEp != ep) return null
         val job = prefetchJob
@@ -379,10 +445,22 @@ class PlayerViewModel(
             SkipController.Action.NextEpisode -> onNextReached()
         }
         val now = SystemClock.elapsedRealtime()
+        checkSlowNet(now)
         if (now - lastSaveAt >= 5000) {
             lastSaveAt = now
             saveProgress(false)
         }
+    }
+
+    /** Buffering > 4 s on a sharp choice: suggest the lowest rendition (once per episode); [onPlaybackStateChanged] hides it. */
+    private fun checkSlowNet(now: Long) {
+        if (bufferingSince == 0L) return
+        val u = _ui.value
+        val cur = currentHeightOf(u.videoHeight, u.quality, u.videoHeights)
+        if (!shouldHintSlowNet(u.quality, u.videoHeights, cur, now - bufferingSince, slowHintShown)) return
+        slowHintShown = true
+        showPill(slowNetHint(cur, u.videoHeights.last()), null, 12000)
+        slowHintPillId = pillSeq
     }
 
     /** Write pos/dur (and done+watched past 90%). No-op until playback has a real position. */

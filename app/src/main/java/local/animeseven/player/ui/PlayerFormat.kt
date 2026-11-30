@@ -82,3 +82,72 @@ fun audioShortName(language: String?, label: String?): String = when (language?.
     "en", "eng" -> "อังกฤษ"
     else -> label?.takeIf { it.isNotBlank() } ?: language.orEmpty()
 }
+
+// ---------------------------------------------------------------- video quality
+
+/** Quality choice for the current episode only; every new episode starts at [Best]. */
+sealed interface QualityChoice {
+    /** Sharpest rendition (default; forceHighestSupportedBitrate). */
+    object Best : QualityChoice
+    /** A fixed rendition other than the sharpest one. */
+    data class Fixed(val height: Int) : QualityChoice
+    /** ExoPlayer's adaptive selection (follows network speed). */
+    object Auto : QualityChoice
+}
+
+/** One row of the quality menu; [hint] is the small grey text on the right (may be empty). */
+data class QualityMenuItem(val choice: QualityChoice, val label: String, val hint: String, val selected: Boolean)
+
+/** Distinct positive heights of the stream's video renditions, highest first. */
+fun videoHeightsOf(heights: List<Int>): List<Int> = heights.filter { it > 0 }.distinct().sortedDescending()
+
+/** The picker is only worth showing when there is something to choose between. */
+fun hasQualityChoice(heights: List<Int>): Boolean = heights.size > 1
+
+/** Height being shown now: the decoded size when known, else what the choice implies, else 0. */
+fun currentHeightOf(videoSizeHeight: Int, choice: QualityChoice, heights: List<Int>): Int = when {
+    videoSizeHeight > 0 -> videoSizeHeight
+    choice is QualityChoice.Fixed -> choice.height
+    choice is QualityChoice.Best -> heights.firstOrNull() ?: 0
+    else -> 0
+}
+
+/** Pill text: "1080p" for best/fixed, "อัตโนมัติ · 360p" (or just "อัตโนมัติ" while unknown) for auto. */
+fun qualityPillLabel(choice: QualityChoice, heights: List<Int>, currentHeight: Int): String = when (choice) {
+    QualityChoice.Best -> "${heights.firstOrNull() ?: currentHeight}p"
+    is QualityChoice.Fixed -> "${choice.height}p"
+    QualityChoice.Auto -> if (currentHeight > 0) "อัตโนมัติ · ${currentHeight}p" else "อัตโนมัติ"
+}
+
+/** Menu rows, highest first: "ชัดสุด · Np" (default), fixed lower heights (lowest = "ประหยัดเน็ต"), then "อัตโนมัติ". */
+fun qualityMenuItems(heights: List<Int>, choice: QualityChoice, currentHeight: Int): List<QualityMenuItem> {
+    if (heights.isEmpty()) return emptyList()
+    val top = heights.first()
+    val low = heights.last()
+    val items = ArrayList<QualityMenuItem>()
+    items += QualityMenuItem(QualityChoice.Best, "ชัดสุด · ${top}p", "ค่าเริ่มต้น", choice == QualityChoice.Best)
+    heights.drop(1).forEach { h ->
+        items += QualityMenuItem(
+            QualityChoice.Fixed(h), "${h}p", if (h == low) "ประหยัดเน็ต" else "",
+            (choice as? QualityChoice.Fixed)?.height == h,
+        )
+    }
+    val auto = choice == QualityChoice.Auto
+    items += QualityMenuItem(
+        QualityChoice.Auto, "อัตโนมัติ",
+        if (auto && currentHeight > 0) "ตอนนี้ ${currentHeight}p" else "ตามความเร็วเน็ต", auto,
+    )
+    return items
+}
+
+const val SLOW_NET_BUFFER_MS = 4000L
+
+/** Hint when buffering for over 4 s on a non-auto choice that is not already the lowest rendition (once per episode). */
+fun shouldHintSlowNet(
+    choice: QualityChoice, heights: List<Int>, currentHeight: Int, bufferingMs: Long, alreadyShown: Boolean,
+): Boolean =
+    !alreadyShown && choice != QualityChoice.Auto && heights.size > 1 && currentHeight > heights.last() &&
+        bufferingMs > SLOW_NET_BUFFER_MS
+
+fun slowNetHint(currentHeight: Int, lowestHeight: Int): String =
+    "กำลังโหลด ${currentHeight}p… เน็ตช้าเลือก ${lowestHeight}p ได้ที่ปุ่มบนขวา"

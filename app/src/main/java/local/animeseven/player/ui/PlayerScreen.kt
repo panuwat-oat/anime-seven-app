@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Hd
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
@@ -140,13 +141,14 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
     var flash by remember { mutableStateOf<Flash?>(null) }
     var rateMenu by remember { mutableStateOf(false) }
     var audioMenu by remember { mutableStateOf(false) }
+    var qualityMenu by remember { mutableStateOf(false) }
 
     // locked: back only reveals the unlock button instead of leaving the player
     BackHandler(enabled = locked) { overlay = true; touch++ }
 
     // auto-hide 3 s after the last touch while playing; stay visible while paused
-    LaunchedEffect(overlay, ui.playing, touch, locked, rateMenu, audioMenu) {
-        if (overlay && ui.playing && !rateMenu && !audioMenu) {
+    LaunchedEffect(overlay, ui.playing, touch, locked, rateMenu, audioMenu, qualityMenu) {
+        if (overlay && ui.playing && !rateMenu && !audioMenu && !qualityMenu) {
             delay(3000)
             overlay = false
         }
@@ -244,6 +246,8 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
                         onRateMenu = { rateMenu = it },
                         audioMenu = audioMenu,
                         onAudioMenu = { audioMenu = it },
+                        qualityMenu = qualityMenu,
+                        onQualityMenu = { qualityMenu = it },
                         onTouch = { touch++ },
                     )
                 }
@@ -291,7 +295,7 @@ fun PlayerScreen(vm: PlayerViewModel, multiWindow: () -> Boolean, onBack: () -> 
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) { video() }
             if (ui.phase == Phase.Ready) {
                 ControlsPanel(
-                    ui, vm, rateMenu, { rateMenu = it }, audioMenu, { audioMenu = it },
+                    ui, vm, rateMenu, { rateMenu = it }, audioMenu, { audioMenu = it }, qualityMenu, { qualityMenu = it },
                     Modifier.weight(1f).fillMaxWidth(),
                 )
             }
@@ -364,6 +368,8 @@ private fun Controls(
     onRateMenu: (Boolean) -> Unit,
     audioMenu: Boolean,
     onAudioMenu: (Boolean) -> Unit,
+    qualityMenu: Boolean,
+    onQualityMenu: (Boolean) -> Unit,
     onTouch: () -> Unit,
 ) {
     var dragFrac by remember { mutableStateOf<Float?>(null) }
@@ -394,6 +400,7 @@ private fun Controls(
                 }
             }
             if (vm.isYoutube) SourceChip("เล่นผ่าน YouTube") else if (vm.isFairy) SourceChip("FairyAnime")
+            QualityButton(ui, vm, qualityMenu, onQualityMenu, onTouch)
             AudioButton(ui, vm, audioMenu, onAudioMenu, onTouch)
             RateButton(ui, vm, rateMenu, onRateMenu, onTouch)
             IconBtn(Icons.Rounded.Lock, "ล็อกจอ", onClick = onLock)
@@ -476,6 +483,32 @@ private fun RateButton(ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, onRa
     }
 }
 
+/** Video quality choice ("1080p" / "อัตโนมัติ · 360p"); only shown when the stream has more than one video rendition. */
+@Composable
+private fun QualityButton(ui: UiState, vm: PlayerViewModel, open: Boolean, onOpen: (Boolean) -> Unit, onTouch: () -> Unit) {
+    if (vm.isYoutube || !hasQualityChoice(ui.videoHeights)) return
+    val cur = currentHeightOf(ui.videoHeight, ui.quality, ui.videoHeights)
+    Box {
+        Pillbtn(qualityPillLabel(ui.quality, ui.videoHeights, cur), Icons.Rounded.Hd, onClick = { onOpen(true); onTouch() })
+        DropdownMenu(open, { onOpen(false); onTouch() }, containerColor = surface3) {
+            qualityMenuItems(ui.videoHeights, ui.quality, cur).forEach { q ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            q.label, color = if (q.selected) accent else text,
+                            fontWeight = if (q.selected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    trailingIcon = if (q.hint.isEmpty()) null else {
+                        { Text(q.hint, color = text2, fontSize = 12.sp) }
+                    },
+                    onClick = { vm.setQuality(q.choice); onOpen(false); onTouch() },
+                )
+            }
+        }
+    }
+}
+
 /** Audio language choice ("เสียง: ไทย"); only shown when the stream has more than one audio rendition. */
 @Composable
 private fun AudioButton(ui: UiState, vm: PlayerViewModel, open: Boolean, onOpen: (Boolean) -> Unit, onTouch: () -> Unit) {
@@ -501,7 +534,8 @@ private fun AudioButton(ui: UiState, vm: PlayerViewModel, open: Boolean, onOpen:
 @Composable
 private fun ControlsPanel(
     ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, onRateMenu: (Boolean) -> Unit,
-    audioMenu: Boolean, onAudioMenu: (Boolean) -> Unit, modifier: Modifier,
+    audioMenu: Boolean, onAudioMenu: (Boolean) -> Unit,
+    qualityMenu: Boolean, onQualityMenu: (Boolean) -> Unit, modifier: Modifier,
 ) {
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     val shownPos = dragFrac?.let { it * ui.durSec } ?: ui.posSec
@@ -523,6 +557,7 @@ private fun ControlsPanel(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${formatTime(shownPos)} / ${formatTime(ui.durSec)}", color = text2, fontSize = 12.sp, maxLines = 1)
                         }
+                        QualityButton(ui, vm, qualityMenu, onQualityMenu, noop)
                         AudioButton(ui, vm, audioMenu, onAudioMenu, noop)
                         RateButton(ui, vm, rateMenu, onRateMenu, noop)
                     }
