@@ -431,7 +431,7 @@ private fun Controls(
             }
             SeekBar(
                 pos = ui.posSec, dur = ui.durSec, buffered = ui.bufferedSec,
-                segments = seekSegments(ui.durSec, ui.introEnd, ui.outroSkip),
+                segments = seekSegments(ui.durSec, ui.introEnd, ui.outroSkip, ui.introStart),
                 dragFrac = dragFrac,
                 onDrag = { dragFrac = it; onTouch() },
                 onSeek = { vm.seekTo(it); dragFrac = null; onTouch() },
@@ -496,7 +496,7 @@ private fun ControlsPanel(ui: UiState, vm: PlayerViewModel, rateMenu: Boolean, o
                     }
                     SeekBar(
                         pos = ui.posSec, dur = ui.durSec, buffered = ui.bufferedSec,
-                        segments = seekSegments(ui.durSec, ui.introEnd, ui.outroSkip),
+                        segments = seekSegments(ui.durSec, ui.introEnd, ui.outroSkip, ui.introStart),
                         dragFrac = dragFrac,
                         onDrag = { dragFrac = it },
                         onSeek = { vm.seekTo(it); dragFrac = null },

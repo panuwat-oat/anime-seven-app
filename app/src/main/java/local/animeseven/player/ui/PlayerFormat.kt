@@ -31,12 +31,12 @@ data class Segment(val start: Float, val end: Float)
 data class SeekSegments(val op: Segment?, val ed: Segment?)
 
 /**
- * OP segment = 0..introEnd, ED segment = dur-outroSkip..dur, as fractions of [durSec].
+ * OP segment = introStart..introEnd, ED segment = dur-outroSkip..dur, as fractions of [durSec].
  * A segment is null when the duration is unknown or its length setting is 0.
  */
-fun seekSegments(durSec: Double, introEnd: Double, outroSkip: Double): SeekSegments {
+fun seekSegments(durSec: Double, introEnd: Double, outroSkip: Double, introStart: Double = 0.0): SeekSegments {
     if (durSec <= 0.0 || durSec.isNaN() || durSec.isInfinite()) return SeekSegments(null, null)
-    val op = if (introEnd > 0) Segment(0f, (introEnd / durSec).coerceIn(0.0, 1.0).toFloat()) else null
+    val op = if (introEnd > 0) Segment((introStart / durSec).coerceIn(0.0, 1.0).toFloat(), (introEnd / durSec).coerceIn(0.0, 1.0).toFloat()) else null
     val ed = if (outroSkip > 0) Segment(((durSec - outroSkip) / durSec).coerceIn(0.0, 1.0).toFloat(), 1f) else null
     return SeekSegments(op, ed)
 }

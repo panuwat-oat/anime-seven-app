@@ -67,11 +67,13 @@ object YtCatalog {
                 val comp = se["compilation"]?.jsonPrimitive?.booleanOrNull == true
                 se["videos"]!!.jsonArray.forEachIndexed { vi, v ->
                     val vo = v.jsonObject
+                    val op = vo["op"]?.jsonArray?.mapNotNull { it.jsonPrimitive.intOrNull }?.takeIf { it.size == 2 && it[1] > it[0] }
                     val label = if (comp) vo["title"]?.jsonPrimitive?.contentOrNull ?: se.str("name")
                     else "${se.str("name")} ตอน ${vi + 1}"
                     eps += Episode(
                         ep = eps.size + 1, playId = 0, url = YouTubePlayer.watchUrl(vo.str("id")),
                         season = si + 1, label = label, compilation = comp,
+                        opStart = op?.get(0), opEnd = op?.get(1), edBeforeEnd = vo["ed"]?.jsonPrimitive?.intOrNull,
                     )
                 }
             }

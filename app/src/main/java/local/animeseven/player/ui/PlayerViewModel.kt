@@ -69,6 +69,7 @@ data class UiState(
     val durSec: Double = 0.0,
     val bufferedSec: Double = 0.0,
     val rate: Float = 1f,
+    val introStart: Double = 0.0,
     val introEnd: Double = 0.0,
     val outroSkip: Double = 0.0,
     val pill: Pill? = null,
@@ -174,7 +175,11 @@ class PlayerViewModel(
                 val sameEp = prev != null && prev.ep == ep
                 val resume = if (sameEp && !prev.done) prev.pos else 0.0
                 // a compilation is one long clip: nothing to auto-skip
-                val st = history.skipFor(slug).let { if (episode.compilation) SkipTimes(0.0, 0.0) else it }
+                val st = history.skipFor(slug).let { if (episode.compilation) SkipTimes(0.0, 0.0) else it }.let {
+                    // per-episode times detected from the audio (catalog) beat the series-wide value
+                    SkipTimes(episode.opEnd?.toDouble() ?: it.introEnd, episode.edBeforeEnd?.toDouble() ?: it.outroSkip)
+                }
+                val introStart = if (episode.opEnd != null) (episode.opStart ?: 0).toDouble() else 0.0
                 history.update(
                     slug,
                     mapOf(
@@ -198,20 +203,21 @@ class PlayerViewModel(
                 val startSec = if (resume > st.introEnd) resume else 0.0
                 val label = when {
                     startSec > 0 -> "เริ่มเล่นที่ ${formatTime(startSec)}"
+                    st.introEnd > 0 && introStart > 0 -> "เริ่มเล่น (ข้าม OP ${formatTime(introStart)}–${formatTime(st.introEnd)})"
                     st.introEnd > 0 -> "เริ่มเล่นที่ ${formatTime(st.introEnd)} (ข้าม OP)"
                     else -> "เริ่มเล่น"
                 }
                 _ui.update {
                     it.copy(
                         loadStep = 1, epLabel = episode.label, seriesTitle = if (isYoutube) s.title else titleParts.first, subtitle = subtitle, episodes = eps, prevEp = prevN, nextEp = nextN,
-                        pageUrl = episode.url, introEnd = st.introEnd, outroSkip = st.outroSkip, startLabel = label,
+                        pageUrl = episode.url, introStart = introStart, introEnd = st.introEnd, outroSkip = st.outroSkip, startLabel = label,
                     )
                 }
 
                 val src = if (isYoutube) null else takePrefetch(ep) ?: client.videoSource(episode.playId)
                 _ui.update { it.copy(loadStep = 2) }
 
-                skip.reset(0.0, st.introEnd, st.outroSkip, resume)
+                skip.reset(introStart, st.introEnd, st.outroSkip, resume)
                 lastSaveAt = SystemClock.elapsedRealtime()
                 val item = if (src == null) {
                     MediaItem.Builder().setMediaId(YouTubePlayer.videoIdOf(episode.url).orEmpty()).setUri(episode.url).build()
@@ -410,7 +416,7 @@ class PlayerViewModel(
         val pos = floor(posSec())
         if (pos <= 0) return
         history.setSkip(slug, introEnd = pos)
-        _ui.update { it.copy(introEnd = pos) }
+        _ui.update { it.copy(introStart = 0.0, introEnd = pos) }
         showPill("จำแล้ว: เรื่องนี้ข้าม OP ไป ${formatTime(pos)}", null, 3000)
     }
 
@@ -425,7 +431,7 @@ class PlayerViewModel(
     }
 
     fun onPillAction(p: Pill) {
-        if (p.action == PillAction.UndoSkip) seekTo(0.0)
+        if (p.action == PillAction.UndoSkip) seekTo(_ui.value.introStart)
         dismissPill(p.id)
     }
 

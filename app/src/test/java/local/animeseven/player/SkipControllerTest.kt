@@ -80,4 +80,13 @@ class SkipControllerTest {
         c.reset(0.0, 140.0, 85.0, 0.0)
         assertEquals(Action.NextEpisode, c.onEnded())
     }
+
+    @Test
+    fun midEpisodeOpSkippedOnlyWhenReached() {
+        val c = SkipController(95.0, 184.0, 85.0, 0.0)
+        assertEquals(Action.None, c.onTick(1.0, dur, true))
+        assertEquals(Action.None, c.onTick(94.5, dur, true))
+        assertEquals(Action.SeekTo(184.0, SeekReason.SkipIntro), c.onTick(95.2, dur, true))
+        assertEquals(Action.None, c.onTick(100.0, dur, true))
+    }
 }

@@ -24,6 +24,11 @@ data class Episode(
     val label: String = "",
     /** One long clip for a whole season: no OP/ED skipping. */
     val compilation: Boolean = false,
+    /** YouTube catalog only: OP window [opStart, opEnd) in seconds, detected per episode; null = use series value. */
+    val opStart: Int? = null,
+    val opEnd: Int? = null,
+    /** YouTube catalog only: ED starts this many seconds before the end; null = use series value. */
+    val edBeforeEnd: Int? = null,
 )
 
 data class Season(val name: String, val compilation: Boolean)

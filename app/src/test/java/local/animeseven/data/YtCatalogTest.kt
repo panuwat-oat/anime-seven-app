@@ -21,4 +21,13 @@ class YtCatalogTest {
         assertEquals("https://www.youtube.com/watch?v=ccccccccccc", d.episodes[2].url)
         assertEquals(90 to 60, skip)
     }
+
+    @Test fun perEpisodeOpWindowAndEd() {
+        val j = """{"series":[{"key":"y","title":"Y","channel":"C","poster":"p","seasons":[{"name":"S","videos":[
+            {"id":"aaaaaaaaaaa","op":[95,184],"ed":88},{"id":"bbbbbbbbbbb"},{"id":"ccccccccccc","op":[50,40]}]}]}]}"""
+        val eps = YtCatalog.parse(j).single().first.episodes
+        assertEquals(Triple(95, 184, 88), Triple(eps[0].opStart, eps[0].opEnd, eps[0].edBeforeEnd))
+        assertEquals(null, eps[1].opEnd)
+        assertEquals(null, eps[2].opEnd) // invalid window ignored
+    }
 }
