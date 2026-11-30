@@ -30,7 +30,8 @@ class FairyCatalogTest {
         assertEquals(File("../catalog/fairy.json").readText(), text)
         val s = FairyCatalog.parse(text)
         assertTrue(s.isNotEmpty() && s.all { it.episodes.isNotEmpty() })
-        assertEquals("fa-tank-chair-th", s[0].slug)
+        assertTrue(s.all { it.slug.startsWith("fa-") && it.title.isNotBlank() })
+        assertEquals(s.size, s.map { it.slug }.toSet().size)
     }
 
     @Test fun idRanges_doNotOverlap() {

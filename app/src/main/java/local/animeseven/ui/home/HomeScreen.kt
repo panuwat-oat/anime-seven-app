@@ -296,6 +296,14 @@ private fun SyncToast(onRetry: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
+/** Source shown next to catalog entries (those that have an episode label). */
+private fun sourceLabel(id: Int?): String = when {
+    id == null -> "YouTube"
+    FairyCatalog.isFairy(id) -> "FairyAnime"
+    FourHdCatalog.isFourHd(id) -> "4hd.me"
+    else -> "YouTube"
+}
+
 @Composable
 private fun Hero(
     e: Entry,
@@ -334,7 +342,7 @@ private fun Hero(
             if (epLabel != null) {
                 Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AppChip("พากย์ไทย", container = okSoft, content = ok, border = null)
-                    AppChip("YouTube")
+                    AppChip(sourceLabel(e.seriesId))
                 }
             }
             Row(Modifier.padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -377,8 +385,8 @@ private fun EntryRow(
     val status = when {
         epLabel != null -> when {
             r.done -> "ดูจบ $epLabel"
-            r.dur > 0 -> "$epLabel · ${fmtTime(r.pos)} / ${fmtTime(r.dur)} · พากย์ไทย · YouTube"
-            else -> "$epLabel · พากย์ไทย · YouTube"
+            r.dur > 0 -> "$epLabel · ${fmtTime(r.pos)} / ${fmtTime(r.dur)} · พากย์ไทย · ${sourceLabel(e.seriesId)}"
+            else -> "$epLabel · พากย์ไทย · ${sourceLabel(e.seriesId)}"
         }
         r.done -> "ดูจบตอน ${r.ep} → ตอน ${r.ep + 1}"
         r.dur > 0 -> "ตอน ${r.ep} · เหลือ ${kotlin.math.ceil((r.dur - r.pos).coerceAtLeast(0.0) / 60).toInt()} นาที"

@@ -15,7 +15,7 @@ object FairyParsers {
     /** `/base/<w>/` JS -> playback key `k`; null when missing (the site answers the literal `null` for dead files). */
     fun parseBaseKey(js: String): String? {
         if (js.trim() == "null") return null
-        return keyRe.find(js)?.groupValues?.get(1)
+        return keyRe.find(js)?.groupValues?.get(1)?.takeIf { it != "null" }
     }
 
     /** `/playback/v/<k>/` HTML -> (host, video id) of the player embed; null when missing. */

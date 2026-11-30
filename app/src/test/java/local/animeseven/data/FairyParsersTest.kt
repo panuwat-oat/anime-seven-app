@@ -23,6 +23,7 @@ class FairyParsersTest {
         assertNull(FairyParsers.parseBaseKey("null"))
         assertNull(FairyParsers.parseBaseKey(" null\n"))
         assertNull(FairyParsers.parseBaseKey(""))
+        assertNull(FairyParsers.parseBaseKey("var url = webmainapp + \"playback/f/null/\";"))
         assertNull(FairyParsers.parseBaseKey("var webmainapp = 'x'; no key here"))
         assertNull(FairyParsers.parsePlayback("null"))
     }
