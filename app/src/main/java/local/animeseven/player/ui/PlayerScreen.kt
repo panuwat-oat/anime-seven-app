@@ -715,7 +715,7 @@ private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit) {
                 Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onAction)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text("ย้อนกลับ", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+            ) { Text(p.actionLabel.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
 }
@@ -723,6 +723,7 @@ private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit) {
 @Composable
 private fun UpNextCard(u: UpNext, modifier: Modifier, onCredits: () -> Unit, onPlayNow: () -> Unit) {
     val secs = ceil((1f - u.progress) * (PlayerViewModel.UP_NEXT_MS / 1000f)).toInt().coerceAtLeast(1)
+    val manual = u.manual
     Row(
         modifier.padding(safeInsets(end = 20.dp, bottom = 28.dp)).widthIn(max = 380.dp)
             .clip(RoundedCornerShape(16.dp)).background(Color(0xF00C0C0D))
@@ -730,7 +731,7 @@ private fun UpNextCard(u: UpNext, modifier: Modifier, onCredits: () -> Unit, onP
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+        if (!manual) Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                 val sw = 3.dp.toPx()
                 val inset = sw / 2
@@ -742,12 +743,12 @@ private fun UpNextCard(u: UpNext, modifier: Modifier, onCredits: () -> Unit, onP
             Text("$secs", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.weight(1f, fill = false)) {
-            Text("ตอนถัดไปใน $secs วิ", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (manual) "ถึงช่วง ED แล้ว" else "ตอนถัดไปใน $secs วิ", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Text("ตอนที่ ${u.ep}", color = text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text("ข้าม ED + ตัวอย่างตอนหน้า", color = text3, fontSize = 12.sp)
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BtnLabel("ดูเครดิต", null, filled = false, onClick = onCredits)
-                BtnLabel("เล่นเลย", Icons.Rounded.PlayArrow, filled = true, onClick = onPlayNow)
+                BtnLabel(if (manual) "ดูต่อ" else "ดูเครดิต", null, filled = false, onClick = onCredits)
+                BtnLabel(if (manual) "ตอนถัดไป" else "เล่นเลย", Icons.Rounded.PlayArrow, filled = true, onClick = onPlayNow)
             }
         }
     }

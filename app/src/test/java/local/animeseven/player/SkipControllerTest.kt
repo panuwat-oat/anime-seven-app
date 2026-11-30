@@ -20,7 +20,8 @@ class SkipControllerTest {
     @Test
     fun skipIntroOnce() {
         val c = ctrl()
-        assertEquals(Action.SeekTo(140.0, SeekReason.SkipIntro), c.onTick(2.0, dur, true))
+        assertEquals(Action.OfferSkipIntro(140.0), c.onTick(2.0, dur, true))
+        assertEquals(Action.None, c.onTick(2.5, dur, true))
         assertEquals(Action.None, c.onTick(140.5, dur, true))
         assertEquals(Action.None, c.onTick(3.0, dur, true))
     }
@@ -43,8 +44,9 @@ class SkipControllerTest {
         val c = ctrl()
         c.onTick(500.0, dur, true)
         assertEquals(Action.None, c.onTick(1334.0, dur, true))
-        assertEquals(Action.NextEpisode, c.onTick(1335.5, dur, true))
+        assertEquals(Action.OfferNext, c.onTick(1335.5, dur, true))
         assertEquals(Action.None, c.onTick(1336.5, dur, true))
+        assertEquals(Action.NextEpisode, c.onEnded())
         assertEquals(Action.None, c.onEnded())
     }
 
@@ -86,7 +88,7 @@ class SkipControllerTest {
         val c = SkipController(95.0, 184.0, 85.0, 0.0)
         assertEquals(Action.None, c.onTick(1.0, dur, true))
         assertEquals(Action.None, c.onTick(94.5, dur, true))
-        assertEquals(Action.SeekTo(184.0, SeekReason.SkipIntro), c.onTick(95.2, dur, true))
+        assertEquals(Action.OfferSkipIntro(184.0), c.onTick(95.2, dur, true))
         assertEquals(Action.None, c.onTick(100.0, dur, true))
     }
 }

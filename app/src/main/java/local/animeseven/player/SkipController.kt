@@ -7,18 +7,25 @@ class SkipController(
     private var outroSkipSec: Double,
     private var resumePosSec: Double,
 ) {
-    enum class SeekReason { Resume, SkipIntro }
+    enum class SeekReason { Resume }
 
     sealed interface Action {
         data object None : Action
         data class SeekTo(val sec: Double, val reason: SeekReason) : Action
-        data object ShowSkipIntroToast : Action
+        /** OP reached: offer a button to skip to [toSec] (no automatic seek). */
+        data class OfferSkipIntro(val toSec: Double) : Action
+
+        /** ED threshold reached: offer manual "next episode" (no countdown). */
+        data object OfferNext : Action
+
+        /** Real end of the episode: automatic countdown to the next one. */
         data object NextEpisode : Action
     }
 
     private var resumed = false
     private var skipped = false
     private var nextFired = false
+    private var edOffered = false
     private var lastPos = 0.0
 
     fun reset(introStartSec: Double, introEndSec: Double, outroSkipSec: Double, resumePosSec: Double) {
@@ -29,6 +36,7 @@ class SkipController(
         resumed = false
         skipped = false
         nextFired = false
+        edOffered = false
         lastPos = 0.0
     }
 
@@ -49,18 +57,17 @@ class SkipController(
             durSec > introEndSec + 60
         ) {
             skipped = true
-            lastPos = introEndSec
-            return Action.SeekTo(introEndSec, SeekReason.SkipIntro)
+            result = Action.OfferSkipIntro(introEndSec)
         } else if (!skipped && posSec > introEndSec) {
             skipped = true
         }
 
         val thr = durSec - outroSkipSec
-        if (!nextFired && outroSkipSec > 0 && durSec > outroSkipSec + introEndSec + 300 &&
+        if (!edOffered && !nextFired && outroSkipSec > 0 && durSec > outroSkipSec + introEndSec + 300 &&
             lastPos < thr && posSec >= thr && posSec - lastPos < 3 && playing
         ) {
-            nextFired = true
-            result = Action.NextEpisode
+            edOffered = true
+            result = Action.OfferNext
         }
         lastPos = posSec
         return result

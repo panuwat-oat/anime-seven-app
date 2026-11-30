@@ -40,13 +40,20 @@ import kotlin.math.floor
 
 enum class Phase { Loading, Ready, Error }
 
-enum class PillAction { UndoSkip }
+enum class PillAction { SkipIntro }
 
 /** Top-center transient message (skip-OP toast, "saved" confirmations). */
-data class Pill(val id: Long, val text: String, val action: PillAction? = null)
+data class Pill(
+    val id: Long,
+    val text: String,
+    val action: PillAction? = null,
+    val actionLabel: String? = null,
+    /** Seek target (sec) for [PillAction.SkipIntro]. */
+    val target: Double = 0.0,
+)
 
-/** Up-next card: [progress] = elapsed fraction (0..1) of the 3 s countdown. */
-data class UpNext(val ep: Int, val progress: Float)
+/** Up-next card: [progress] = elapsed fraction (0..1) of the countdown; [manual] = ED offer, no countdown. */
+data class UpNext(val ep: Int, val progress: Float, val manual: Boolean = false)
 
 data class UiState(
     val phase: Phase = Phase.Loading,
@@ -301,11 +308,13 @@ class PlayerViewModel(
         }
         when (val a = skip.onTick(pos, dur, playing)) {
             SkipController.Action.None -> Unit
-            is SkipController.Action.SeekTo -> {
-                player.seekTo((a.sec * 1000).toLong())
-                if (a.reason == SkipController.SeekReason.SkipIntro) showSkipToast(a.sec)
+            is SkipController.Action.SeekTo -> player.seekTo((a.sec * 1000).toLong())
+            is SkipController.Action.OfferSkipIntro -> {
+                val rate = _ui.value.rate.toDouble().coerceAtLeast(0.25)
+                val ms = (((a.toSec - pos) / rate) * 1000).toLong().coerceIn(3000L, 120000L)
+                showPill("กำลังเล่น OP", PillAction.SkipIntro, ms, "ข้าม OP", a.toSec)
             }
-            SkipController.Action.ShowSkipIntroToast -> showSkipToast(_ui.value.introEnd)
+            SkipController.Action.OfferNext -> onEdOffered()
             SkipController.Action.NextEpisode -> onNextReached()
         }
         val now = SystemClock.elapsedRealtime()
@@ -339,6 +348,13 @@ class PlayerViewModel(
     }
 
     // ---------------------------------------------------------------- next episode
+
+    /** ED threshold: manual card, no countdown, no auto switch. */
+    private fun onEdOffered() {
+        val n = _ui.value.nextEp ?: return
+        if (_ui.value.upNext != null) return
+        _ui.update { it.copy(upNext = UpNext(n, 0f, manual = true)) }
+    }
 
     private fun onNextReached() {
         val n = _ui.value.nextEp
@@ -431,16 +447,16 @@ class PlayerViewModel(
     }
 
     fun onPillAction(p: Pill) {
-        if (p.action == PillAction.UndoSkip) seekTo(_ui.value.introStart)
         dismissPill(p.id)
+        if (p.action == PillAction.SkipIntro) {
+            seekTo(p.target)
+            showPill("ข้าม OP → ${formatTime(p.target)}", null, 2000)
+        }
     }
 
-    private fun showSkipToast(toSec: Double) =
-        showPill("ข้าม OP → ${formatTime(toSec)}", PillAction.UndoSkip, 4000)
-
-    private fun showPill(text: String, action: PillAction?, ms: Long) {
+    private fun showPill(text: String, action: PillAction?, ms: Long, actionLabel: String? = null, target: Double = 0.0) {
         val id = ++pillSeq
-        _ui.update { it.copy(pill = Pill(id, text, action)) }
+        _ui.update { it.copy(pill = Pill(id, text, action, actionLabel, target)) }
         pillJob?.cancel()
         pillJob = viewModelScope.launch {
             delay(ms)
@@ -466,7 +482,7 @@ class PlayerViewModel(
     }
 
     companion object {
-        const val UP_NEXT_MS = 3000L
+        const val UP_NEXT_MS = 10000L
     }
 }
 
