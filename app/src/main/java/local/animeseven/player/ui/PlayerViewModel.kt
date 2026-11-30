@@ -111,10 +111,9 @@ class PlayerViewModel(
     val isYoutube = YtCatalog.isYt(seriesId)
     val isFourHd = FourHdCatalog.isFourHd(seriesId)
     val isFairy = FairyCatalog.isFairy(seriesId)
-    /** 4hd links carry a ~3 h token in every URL: nothing there can be reused later, so keep them out of the disk cache. */
+    /** 4hd segments are cached by path (see [local.animeseven.player.CacheKeys]), so prefetched episodes play from disk too. */
     val player: Player = when {
         isYoutube -> YouTubePlayer(app)
-        isFourHd -> PlayerFactory.create(app, container.okHttp, null)
         else -> PlayerFactory.create(app, container.okHttp, container.mediaCache)
     }
     val adShowing: StateFlow<Boolean> = (player as? YouTubePlayer)?.adShowing ?: MutableStateFlow(false)

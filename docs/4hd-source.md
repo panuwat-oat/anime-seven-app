@@ -47,5 +47,8 @@ Season list = `ซีซั่น 1` … `ซีซั่น 7`.
 - Master playlist: 360p + 1080p video, **two audio renditions**: `NAME="ภาษาไทย" LANGUAGE="th" DEFAULT=YES` and
   `NAME="English" LANGUAGE="en"`. Default = Thai. Offer a Thai/English audio choice in the player.
 - No OP/ED times known (introEnd/outroSkip 0 = no skipping; user can set per series with the existing ✂OP / ✂ED).
-- Offline prefetch / download: not for this source (token expires) — skip it like YouTube.
+- Offline prefetch / download: supported. Paths under `/hls2/...` stay the same across resolves (only the `?t=&s=&e=` query
+  changes, verified 2026-11-30), so the media cache keys plasmacdn segments by path (`player/CacheKeys.kt`); playlists keep
+  their full URL (old ones list expired tokens). The prefetcher resolves a fresh token per episode and downloads the master
+  with stream keys = best video variant + every audio rendition (Thai a1 + English a2).
 - Error text when any step fails: say the 4hd player link could not be found.

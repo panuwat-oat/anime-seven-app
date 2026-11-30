@@ -33,6 +33,7 @@ object PlayerFactory {
         return CacheDataSource.Factory()
             .setCache(cache)
             .setUpstreamDataSourceFactory(stripped)
+            .setCacheKeyFactory(CacheKeys.factory)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 

@@ -28,6 +28,8 @@ data class EpStatus(
     val percent: Float = 0f,
     val updatedMs: Long = 0L,
     val playId: Long = 0L,
+    /** Episode page URL (4hd / FairyAnime), needed to resolve the source again for eviction. */
+    val url: String = "",
 )
 
 /**
@@ -83,6 +85,7 @@ class PrefetchStatus(private val file: File, private val cacheSpace: () -> Long)
                     percent = (o["percent"] as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 0f,
                     updatedMs = (o["updatedMs"] as? JsonPrimitive)?.longOrNull ?: 0L,
                     playId = (o["playId"] as? JsonPrimitive)?.longOrNull ?: 0L,
+                    url = (o["url"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
                 )
             }
             out
@@ -101,6 +104,7 @@ class PrefetchStatus(private val file: File, private val cacheSpace: () -> Long)
                         "percent" to JsonPrimitive(s.percent.toDouble()),
                         "updatedMs" to JsonPrimitive(s.updatedMs),
                         "playId" to JsonPrimitive(s.playId),
+                        "url" to JsonPrimitive(s.url),
                     )
                 )
             })

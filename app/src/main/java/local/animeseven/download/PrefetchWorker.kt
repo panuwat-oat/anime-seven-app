@@ -2,11 +2,15 @@ package local.animeseven.download
 
 import android.content.Context
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.StreamKey
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceInputStream
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.hls.offline.HlsDownloader
+import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
+import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
@@ -17,7 +21,9 @@ import local.animeseven.AppContainer
 import local.animeseven.container
 import local.animeseven.data.Episode
 import local.animeseven.data.FairyCatalog
+import local.animeseven.data.FourHdCatalog
 import local.animeseven.data.VideoSource
+import local.animeseven.player.CacheKeys
 import local.animeseven.player.PlayerFactory
 
 @UnstableApi
@@ -48,7 +54,7 @@ class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWork
             for (p in plan) {
                 val cur = status.statusFor(p.slug, p.ep)
                 if (cur == null || cur.state != EpState.Done) {
-                    status.set(p.slug, p.ep, EpStatus(EpState.Queued, updatedMs = now, playId = p.playId))
+                    status.set(p.slug, p.ep, EpStatus(EpState.Queued, updatedMs = now, playId = p.playId, url = p.url))
                 }
             }
 
@@ -69,17 +75,18 @@ class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWork
     private suspend fun download(c: AppContainer, p: PlannedEpisode): Boolean {
         val status = c.prefetchStatus
         fun mark(state: EpState, bytes: Long = 0L, percent: Float = 0f, persist: Boolean = true) =
-            status.set(p.slug, p.ep, EpStatus(state, bytes, percent, System.currentTimeMillis(), p.playId), persist)
+            status.set(p.slug, p.ep, EpStatus(state, bytes, percent, System.currentTimeMillis(), p.playId, p.url), persist)
 
         mark(EpState.Downloading)
         var downloader: HlsDownloader? = null
         try {
-            val manifest = sourceOf(c, p.slug, p.ep, p.playId).manifestUrl
-            val target = resolveMediaPlaylist(c, manifest)
+            val manifest = sourceOf(c, p.slug, p.ep, p.playId, p.url).manifestUrl
+            val target = downloadTarget(c, manifest)
             val factory = CacheDataSource.Factory()
                 .setCache(c.mediaCache)
                 .setUpstreamDataSourceFactory(PlayerFactory.dataSourceFactory(c.okHttp, null))
-            val d = HlsDownloader(MediaItem.fromUri(target), factory)
+                .setCacheKeyFactory(CacheKeys.factory)
+            val d = HlsDownloader(target.item, factory)
             downloader = d
             var lastPct = -10f
             var lastBytes = 0L
@@ -106,16 +113,23 @@ class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
-    /** FairyAnime series come from the bundled catalog (no page to fetch); everything else from anime-seven. */
+    /** FairyAnime series come from the bundled catalog (no page to fetch); 4hd from its show page; everything else from anime-seven. */
     private suspend fun episodesOf(c: AppContainer, slug: String, seriesUrl: String): List<Episode> {
+        if (slug.startsWith("4hd-")) {
+            return FourHdCatalog.idForSlug(slug)?.let { c.client.fourHd.series(it) }?.episodes ?: emptyList()
+        }
         if (slug.startsWith("fa-")) {
             return FairyCatalog.idForSlug(slug)?.let { FairyCatalog.detail(it) }?.episodes ?: emptyList()
         }
         return c.client.seriesBySlugUrl(seriesUrl).episodes
     }
 
-    /** Fresh video source for an episode: FairyAnime resolves from its watch url, anime-seven from the play id. */
-    private suspend fun sourceOf(c: AppContainer, slug: String, ep: Int, playId: Long): VideoSource {
+    /** Fresh video source for an episode: 4hd from its episode page (new ~3 h token), FairyAnime from its watch url, anime-seven from the play id. */
+    private suspend fun sourceOf(c: AppContainer, slug: String, ep: Int, playId: Long, url: String): VideoSource {
+        if (slug.startsWith("4hd-")) {
+            if (url.isBlank()) throw IllegalStateException("4hd episode $slug#$ep has no page url")
+            return c.client.fourHd.resolve(url)
+        }
         if (slug.startsWith("fa-")) {
             val url = FairyCatalog.idForSlug(slug)?.let { FairyCatalog.detail(it) }?.episodes?.firstOrNull { it.ep == ep }?.url
                 ?: throw IllegalStateException("fairy episode $slug#$ep not in catalog")
@@ -124,10 +138,32 @@ class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return c.client.videoSource(playId)
     }
 
-    /** If [manifest] is a master playlist, the best variant's playlist URL; else [manifest] itself. */
-    private suspend fun resolveMediaPlaylist(c: AppContainer, manifest: String): String {
-        val text = fetchText(c, manifest) ?: return manifest
-        return if (HlsPlaylists.isMaster(text)) HlsPlaylists.bestVariant(text, manifest) ?: manifest else manifest
+    /** What to download and the media playlists it consists of. */
+    private class Target(val item: MediaItem, val mediaPlaylists: List<String>)
+
+    /**
+     * Master with separate audio renditions (4hd: Thai + English tracks): the master itself, limited by
+     * stream keys to the best variant plus every audio track, so offline play can still switch language.
+     * Otherwise (anime-seven, FairyAnime): just the best variant's media playlist, as before.
+     */
+    private suspend fun downloadTarget(c: AppContainer, manifest: String): Target {
+        val text = fetchText(c, manifest) ?: return Target(MediaItem.fromUri(manifest), listOf(manifest))
+        if (!HlsPlaylists.isMaster(text)) return Target(MediaItem.fromUri(manifest), listOf(manifest))
+        val mv = try {
+            HlsPlaylistParser().parse(android.net.Uri.parse(manifest), text.byteInputStream()) as? HlsMultivariantPlaylist
+        } catch (e: Exception) {
+            null
+        }
+        if (mv == null || mv.audios.isEmpty() || mv.variants.isEmpty()) {
+            val best = HlsPlaylists.bestVariant(text, manifest) ?: manifest
+            return Target(MediaItem.fromUri(best), listOf(best))
+        }
+        val bi = mv.variants.indices.maxBy { mv.variants[it].format.bitrate }
+        val keys = listOf(StreamKey(HlsMultivariantPlaylist.GROUP_INDEX_VARIANT, bi)) +
+            mv.audios.indices.map { StreamKey(HlsMultivariantPlaylist.GROUP_INDEX_AUDIO, it) }
+        val item = MediaItem.Builder().setUri(manifest).setMimeType(MimeTypes.APPLICATION_M3U8).setStreamKeys(keys).build()
+        val playlists = listOf(mv.variants[bi].url.toString()) + mv.audios.mapNotNull { it.url?.toString() }
+        return Target(item, playlists)
     }
 
     /** Best effort: drop cached segments of watched episodes older than the 2 most recent watched ones. */
@@ -139,13 +175,18 @@ class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val victims = PrefetchPlanner.evictable(c.history.history.value, held.map { it.first })
         for ((slug, ep) in victims) {
             try {
-                val playId = status.statusFor(slug, ep)?.playId ?: continue
-                val manifest = sourceOf(c, slug, ep, playId).manifestUrl
-                val mediaUrl = resolveMediaPlaylist(c, manifest)
-                val text = fetchText(c, mediaUrl) ?: continue
-                for (u in HlsPlaylists.segmentUrls(text, mediaUrl)) c.mediaCache.removeResource(u)
-                c.mediaCache.removeResource(mediaUrl)
-                if (mediaUrl != manifest) c.mediaCache.removeResource(manifest)
+                val st = status.statusFor(slug, ep) ?: continue
+                val manifest = sourceOf(c, slug, ep, st.playId, st.url).manifestUrl
+                val target = downloadTarget(c, manifest)
+                var complete = true
+                for (mediaUrl in target.mediaPlaylists) {
+                    val text = fetchText(c, mediaUrl)
+                    if (text == null) { complete = false; continue }
+                    for (u in HlsPlaylists.segmentUrls(text, mediaUrl)) c.mediaCache.removeResource(CacheKeys.keyFor(u, null))
+                    c.mediaCache.removeResource(mediaUrl)
+                }
+                if (!complete) continue
+                if (manifest !in target.mediaPlaylists) c.mediaCache.removeResource(manifest)
                 status.remove(slug, ep)
             } catch (e: CancellationException) {
                 throw e

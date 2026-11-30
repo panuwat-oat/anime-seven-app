@@ -4,7 +4,8 @@ import local.animeseven.data.Episode
 import local.animeseven.sync.Record
 
 /** One episode the prefetcher wants in the cache. */
-data class PlannedEpisode(val slug: String, val ep: Int, val playId: Long)
+/** [url] = episode page (4hd / FairyAnime resolve from it; anime-seven uses [playId]). */
+data class PlannedEpisode(val slug: String, val ep: Int, val playId: Long, val url: String = "")
 
 /** Pure planning logic (no Android) so it can be unit tested on the JVM. */
 object PrefetchPlanner {
@@ -17,7 +18,7 @@ object PrefetchPlanner {
     fun candidates(history: Map<String, Record>, now: Long): List<Pair<String, Record>> {
         val cutoff = now - RECENT_DAYS * 24L * 60 * 60 * 1000
         return history.entries
-            .filter { (_, r) -> !r.deleted && r.updated >= cutoff && r.seriesUrl?.let { u -> "youtube.com" in u || "4hd.me" in u } != true }
+            .filter { (_, r) -> !r.deleted && r.updated >= cutoff && r.seriesUrl?.let { u -> "youtube.com" in u } != true }
             .sortedByDescending { it.value.updated }
             .map { it.key to it.value }
     }
@@ -44,7 +45,7 @@ object PrefetchPlanner {
             for (e in wanted) {
                 if (e.ep in watched) continue
                 if (out.size >= maxTotal) return out
-                out += PlannedEpisode(slug, e.ep, e.playId)
+                out += PlannedEpisode(slug, e.ep, e.playId, e.url)
             }
         }
         return out

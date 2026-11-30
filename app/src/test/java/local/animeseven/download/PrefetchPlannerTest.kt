@@ -27,7 +27,7 @@ class PrefetchPlannerTest {
 
     private fun eps(n: Int) = (1..n).map { Episode(it, 1000L + it, "u$it") }
 
-    @Test fun fourHdAndYoutube_areNeverCandidates() {
+    @Test fun youtube_isNeverACandidate_but4hdIs() {
         fun withUrl(url: String): Record {
             val m = LinkedHashMap<String, JsonElement>()
             m["updated"] = JsonPrimitive(now - day)
@@ -40,7 +40,7 @@ class PrefetchPlannerTest {
             "h" to withUrl("https://4hd.me/tvshows/the-mentalist/"),
             "y" to withUrl("https://www.youtube.com/watch?v=abc"),
         )
-        assertEquals(listOf("a"), PrefetchPlanner.candidates(h, now).map { it.first })
+        assertEquals(setOf("a", "h"), PrefetchPlanner.candidates(h, now).map { it.first }.toSet())
     }
 
     @Test fun fairy_isACandidate() {
@@ -56,6 +56,7 @@ class PrefetchPlannerTest {
         val p = PrefetchPlanner.plan(h, mapOf("a" to eps(20)), now)
         assertEquals(listOf(5, 6, 7, 8), p.map { it.ep })
         assertEquals(1005L, p[0].playId)
+        assertEquals("u5", p[0].url)
     }
 
     @Test fun done_onlyNextThree() {
