@@ -48,6 +48,12 @@ object PlayerFactory {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+            .apply {
+                // always the sharpest rendition (4hd has 360p + 1080p): rather wait for buffering than drop to 360p
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setForceHighestSupportedBitrate(true)
+                    .build()
+            }
     }
 
     fun mediaItem(manifestUrl: String, title: String, playId: String): MediaItem =
