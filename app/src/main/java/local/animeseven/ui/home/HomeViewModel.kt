@@ -52,7 +52,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         loadWeb()
         viewModelScope.launch {
             entries.collectLatest { list ->
-                for (e in list.take(12)) {
+                for (e in list.take(24)) {
                     val id = e.seriesId ?: continue
                     if (id in _details.value) continue
                     try {

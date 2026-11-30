@@ -13,23 +13,32 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -37,6 +46,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -44,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import local.animeseven.data.SeriesCard
+import local.animeseven.data.ThumbSpec
 import local.animeseven.ui.theme.accent
 import local.animeseven.ui.theme.err
 import local.animeseven.ui.theme.errSoft
@@ -311,5 +324,149 @@ fun InlineError(message: String, onRetry: () -> Unit, modifier: Modifier = Modif
         Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(18.dp), tint = err)
         Text(message, color = text, fontSize = 13.sp, modifier = Modifier.weight(1f))
         AppButton("ลองใหม่", onRetry, Modifier.height(40.dp), style = ButtonStyle.Secondary)
+    }
+}
+
+// ------------------------------------------------------------------ video feed (YouTube-style cards)
+
+/** Filter chip of the home feed: 32dp chip (radius 8), selected = light fill; 48dp touch target. */
+@Composable
+fun FeedChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier.clickable(role = Role.Button, onClick = onClick).minimumInteractiveComponentSize()
+            .semantics { this.selected = selected },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.height(32.dp).clip(shape).background(if (selected) text else surface3).padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, color = if (selected) Color.Black else text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+/** Where the series poster is put when it stands in for a 16:9 picture: crop anchored ~22% from the top. */
+val PosterCropAlignment = BiasAlignment(0f, -0.56f)
+
+/**
+ * 16:9 picture: [spec].primary (episode still / video thumbnail); the series poster, cropped, when there is
+ * none or it fails to load. Dark surface while loading.
+ */
+@Composable
+fun VideoThumb(spec: ThumbSpec, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(0.dp)) {
+    var failed by remember(spec.primary) { mutableStateOf(false) }
+    val useFallback = spec.primary.isNullOrEmpty() || failed
+    val url = if (useFallback) spec.fallback else spec.primary
+    Box(modifier.clip(shape).background(surface2)) {
+        if (!url.isNullOrEmpty()) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = if (useFallback) PosterCropAlignment else Alignment.Center,
+                onError = { if (!useFallback) failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/**
+ * Feed card: 16:9 picture (tap = [onPlay]), duration chip, red progress line, "downloaded" tag; under it a round
+ * series picture + 2-line title (tap = [onOpenSeries]) + one-line subtitle + optional ⋮ menu ([menu] draws its items).
+ */
+@Composable
+fun VideoCard(
+    thumb: ThumbSpec,
+    avatarUrl: String?,
+    title: String,
+    subtitle: String,
+    playLabel: String,
+    onPlay: () -> Unit,
+    onOpenSeries: () -> Unit,
+    modifier: Modifier = Modifier,
+    timeLabel: String? = null,
+    progress: Float = 0f,
+    downloaded: Boolean = false,
+    menu: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+) {
+    Column(modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .semantics { contentDescription = "$playLabel: $title" }
+                .clickable(role = Role.Button, onClickLabel = playLabel, onClick = onPlay),
+        ) {
+            VideoThumb(thumb, Modifier.fillMaxSize())
+            if (downloaded) {
+                Row(
+                    Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Outlined.CheckCircle, null, Modifier.size(11.dp), tint = text)
+                    Text("โหลดไว้แล้ว", color = text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+            if (!timeLabel.isNullOrEmpty()) {
+                Text(
+                    timeLabel, color = text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 8.dp)
+                        .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
+            if (progress > 0f) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.28f))) {
+                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxSize().background(accent))
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 12.dp, end = if (menu == null) 12.dp else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClickLabel = "เปิดหน้าเรื่อง", onClick = onOpenSeries),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Poster(avatarUrl, Modifier.size(36.dp), shape = CircleShape, alignment = BiasAlignment(0f, -0.7f))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        subtitle, color = text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            }
+            if (menu != null) {
+                var open by remember { mutableStateOf(false) }
+                Box(Modifier.size(48.dp).offset(y = (-6).dp)) {
+                    IconButton({ open = true }, Modifier.size(48.dp)) { Icon(Icons.Outlined.MoreVert, "เมนูของ $title", tint = text2) }
+                    DropdownMenu(open, { open = false }, containerColor = surface3) { menu { open = false } }
+                }
+            }
+        }
+    }
+}
+
+/** Placeholder with the shape of [VideoCard] while the first data loads. */
+@Composable
+fun SkeletonVideoCard(modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        SkeletonBox(Modifier.fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(0.dp))
+        Row(Modifier.padding(start = 12.dp, top = 10.dp, bottom = 16.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SkeletonBox(Modifier.size(36.dp), CircleShape)
+            Column(Modifier.weight(1f)) {
+                SkeletonBox(Modifier.fillMaxWidth(0.8f).height(13.dp))
+                SkeletonBox(Modifier.padding(top = 8.dp).fillMaxWidth(0.5f).height(11.dp))
+            }
+        }
     }
 }

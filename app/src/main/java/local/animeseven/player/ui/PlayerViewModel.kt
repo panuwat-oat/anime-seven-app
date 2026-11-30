@@ -280,6 +280,8 @@ class PlayerViewModel(
                     else -> takePrefetch(ep) ?: sourceFor(ep, episode)
                 }
                 _ui.update { it.copy(loadStep = 2) }
+                // the picture that came with the video link becomes this episode's card picture (local only)
+                src?.posterUrl?.takeIf { it.isNotBlank() }?.let { container.epThumbs.put(slug, ep, it) }
 
                 skip.reset(introStart, st.introEnd, st.outroSkip, resume)
                 lastSaveAt = SystemClock.elapsedRealtime()

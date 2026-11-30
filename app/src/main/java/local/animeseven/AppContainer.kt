@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import local.animeseven.data.AnimeSevenClient
+import local.animeseven.data.EpisodeThumbs
 import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
 import local.animeseven.data.YtCatalog
@@ -49,6 +50,9 @@ class AppContainer(val app: Application) {
     val secrets = SecretStore(app)
     val gist = GistSync(history, secrets, okHttp, scope)
     val prefs = AppPrefs(app)
+
+    /** Per-episode 16:9 pictures (filesDir/ep-thumbs.json), local only: never part of the synced history. */
+    val epThumbs by lazy { EpisodeThumbs(File(app.filesDir, "ep-thumbs.json")) }
 
     /** Cache keys of manually downloaded episodes (filesDir/pins.json); must exist before [mediaCache]. */
     val pins = PinStore(File(app.filesDir, "pins.json"))

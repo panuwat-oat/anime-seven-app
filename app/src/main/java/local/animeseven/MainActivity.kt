@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -70,14 +71,15 @@ import okhttp3.OkHttpClient
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
-private val tabs = listOf(
-    Tab("home", "ดูต่อ", Icons.Outlined.Home),
-    Tab("search", "ค้นหา", Icons.Outlined.Search),
-    Tab("settings", "ตั้งค่า", Icons.Outlined.Settings),
-)
-
 private const val SERIES_ROUTE = "series/{id}"
 private const val DOWNLOADS_ROUTE = "downloads"
+
+private val tabs = listOf(
+    Tab("home", "หน้าแรก", Icons.Outlined.Home),
+    Tab("search", "ค้นหา", Icons.Outlined.Search),
+    Tab(DOWNLOADS_ROUTE, "ที่โหลดไว้", Icons.Outlined.Download),
+    Tab("settings", "ตั้งค่า", Icons.Outlined.Settings),
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,10 +92,12 @@ class MainActivity : ComponentActivity() {
         // Posters go through the app's OkHttp (shared Cloudflare cookies) with a browser User-Agent + Referer.
         val http: OkHttpClient = container.okHttp.newBuilder()
             .addInterceptor { chain ->
+                val req = chain.request()
                 chain.proceed(
-                    chain.request().newBuilder()
+                    req.newBuilder()
                         .header("User-Agent", local.animeseven.data.AnimeSevenClient.USER_AGENT)
-                        .header("Referer", local.animeseven.data.AnimeSevenClient.BASE + "/")
+                        // the player CDN's episode pictures want the embed page as Referer, the rest the site
+                        .header("Referer", local.animeseven.data.Thumbs.refererFor(req.url.host))
                         .build(),
                 )
             }
@@ -157,7 +161,7 @@ private fun AppRoot() {
             composable("search") { SearchScreen(onOpenSeries = { nav.navigate("series/$it") }) }
             composable("settings") { SettingsScreen(onOpenDownloads = { nav.navigate(DOWNLOADS_ROUTE) }) }
             composable(DOWNLOADS_ROUTE) {
-                DownloadsScreen(onBack = { nav.popBackStack() }, onOpenSeries = { nav.navigate("series/$it") })
+                DownloadsScreen(onOpenSeries = { nav.navigate("series/$it") })
             }
             composable(SERIES_ROUTE, arguments = listOf(navArgument("id") { type = NavType.IntType })) { e ->
                 SeriesPane(

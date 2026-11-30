@@ -24,11 +24,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
@@ -73,6 +72,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import local.animeseven.container
 import local.animeseven.data.FairyCatalog
+import local.animeseven.data.SeriesCard
+import local.animeseven.data.SeriesDetail
+import local.animeseven.data.Thumbs
+import local.animeseven.download.EpState
+import local.animeseven.download.EpStatus
+import local.animeseven.download.PrefetchPlanner
+import local.animeseven.player.YouTubePlayer
 import local.animeseven.data.FourHdCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.player.ui.PlayerActivity
@@ -83,8 +89,10 @@ import local.animeseven.ui.components.AppChip
 import local.animeseven.ui.components.AppProgressBar
 import local.animeseven.ui.components.ButtonStyle
 import local.animeseven.ui.components.InlineError
-import local.animeseven.ui.components.PosterCard
+import local.animeseven.ui.components.FeedChip
 import local.animeseven.ui.components.Poster
+import local.animeseven.ui.components.SkeletonVideoCard
+import local.animeseven.ui.components.VideoCard
 import local.animeseven.ui.components.RoundIconButton
 import local.animeseven.ui.components.SectionHeader
 import local.animeseven.ui.components.SeriesItemRow
@@ -124,15 +132,19 @@ fun HomeScreen(
     val sync by c.gist.state.collectAsStateWithLifecycle()
     val web by vm.web.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
+    val statuses by c.prefetchStatus.statuses.collectAsStateWithLifecycle()
+    val thumbs by c.epThumbs.urls.collectAsStateWithLifecycle()
     var skipTarget by remember { mutableStateOf<Entry?>(null) }
     var selectedSlug by rememberSaveable { mutableStateOf<String?>(null) }
+    var filterName by rememberSaveable { mutableStateOf(HomeFilter.All.name) }
+    val filter = HomeFilter.of(filterName)
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
     val cards = (web as? WebState.Ready)?.cards.orEmpty().associateBy { it.id }
     fun labelOf(e: Entry): String? =
         e.seriesId?.takeIf { YtCatalog.isYt(it) || FourHdCatalog.isFourHd(it) || FairyCatalog.isFairy(it) }?.let { id -> details[id]?.episodes?.firstOrNull { it.ep == e.record.ep }?.label }
-    fun posterOf(e: Entry): String? = e.seriesId?.let { details[it]?.posterUrl ?: cards[it]?.posterUrl }
+    fun posterOf(e: Entry): String? = e.seriesId?.let { id -> detailOf(id, details)?.posterUrl?.takeIf { it.isNotEmpty() } ?: cards[id]?.posterUrl }
 
     val syncChip: @Composable () -> Unit = {
         SyncChip(sync, onClick = {
@@ -171,64 +183,65 @@ fun HomeScreen(
                 }
             }
         } else {
+            val downloads = remember(statuses) { downloadIndex(statuses) }
+            val catalogs = YtCatalog.all() + FairyCatalog.all() + FourHdCatalog.all()
+            val catalogKey = System.identityHashCode(YtCatalog.all()) + 31 * System.identityHashCode(FairyCatalog.all()) +
+                961 * System.identityHashCode(FourHdCatalog.all())
+            val webIds = (web as? WebState.Ready)?.cards?.map { it.id }.orEmpty()
+            val feed = remember(filter, entries, webIds, downloads, catalogKey) {
+                buildFeed(
+                    filter,
+                    entries.map { HistoryRef(it.slug, it.seriesId) },
+                    catalogs.map { CatalogRef(it.id, it.slug) },
+                    webIds,
+                    downloads,
+                )
+            }
+            val entryBySlug = remember(entries) { entries.associateBy { it.slug } }
+            val now = remember(entries) { System.currentTimeMillis() }
+            val listState = rememberLazyListState()
             Column(Modifier.fillMaxSize()) {
-                TopBar("ดูต่อ") { syncChip() }
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(104.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 96.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                HomeTopBar(sync, onSync = { if (sync is SyncState.Off) onOpenSettings() else vm.pull() }, onSearch = onOpenSearch)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    if (entries.isEmpty()) {
+                    items(HomeFilter.entries.toList(), key = { it.name }) { f ->
+                        FeedChip(f.label, selected = f == filter, onClick = { filterName = f.name })
+                    }
+                }
+                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
+                    if (filter == HomeFilter.All && entries.isEmpty()) {
                         if (sync is SyncState.Syncing) {
-                            item(span = { GridItemSpan(maxLineSpan) }) { SkeletonHero() }
-                            item(span = { GridItemSpan(maxLineSpan) }) { SkeletonRow() }
+                            items(3, key = { "skeleton-$it" }) { SkeletonVideoCard() }
                         } else {
-                            item(span = { GridItemSpan(maxLineSpan) }) { EmptyState(onOpenSearch, onOpenSettings) }
+                            item(key = "empty") { EmptyState(onOpenSearch, onOpenSettings) }
                         }
-                    } else {
-                        val hero = entries.first()
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Hero(hero, posterOf(hero), labelOf(hero), details[hero.seriesId]?.dub == true, details[hero.seriesId]?.sub == true, ctx, onOpenSeries)
-                        }
-                        val rest = entries.drop(1)
-                        if (rest.isNotEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("กำลังดู", trailing = "ทั้งหมด ${entries.size}") }
-                            items(rest, key = { it.slug }, span = { GridItemSpan(maxLineSpan) }) { e ->
-                                EntryRow(
-                                    e, posterOf(e), labelOf(e), selected = false,
-                                    onClick = { e.seriesId?.let(onOpenSeries) },
-                                    onSkip = onSkip, onDelete = onDelete,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                )
+                    }
+                    items(feed, key = { it.key }) { ref ->
+                        when (ref.kind) {
+                            FeedKind.History -> entryBySlug[ref.slug]?.let { e ->
+                                HistoryCard(e, ref.source, detailOf(e.seriesId, details), posterOf(e), thumbs, statuses, now, onSkip, onDelete, ctx, onOpenSeries)
                             }
-                        } else if (sync is SyncState.Syncing) {
-                            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("กำลังดู") }
-                            item(span = { GridItemSpan(maxLineSpan) }) { SkeletonRow() }
+                            FeedKind.Catalog -> ref.seriesId?.let { id -> detailOf(id, details) }?.let { d ->
+                                CatalogCard(d, ref.source, downloads, filter == HomeFilter.Downloaded, onOpenSeries)
+                            }
+                            FeedKind.Web -> ref.seriesId?.let { id -> cards[id] }?.let { card ->
+                                WebCard(card, downloads, filter == HomeFilter.Downloaded, onOpenSeries)
+                            }
                         }
                     }
-
-                    if (YtCatalog.all().isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { YoutubeRow(onOpenSeries) }
-                    }
-                    if (FairyCatalog.all().isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { FairyRow(onOpenSeries) }
-                    }
-                    if (FourHdCatalog.all().isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { FourHdRow(onOpenSeries) }
-                    }
-                    item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("อัปเดตล่าสุดในเว็บ") }
-                    when (val w = web) {
-                        is WebState.Loading -> items(6) { i ->
-                            SkeletonPosterCard(Modifier.padding(start = if (i % 3 == 0) 16.dp else 0.dp, end = if (i % 3 == 2) 16.dp else 0.dp))
+                    if (filter == HomeFilter.All) {
+                        when (val w = web) {
+                            is WebState.Loading -> items(2, key = { "web-skeleton-$it" }) { SkeletonVideoCard() }
+                            is WebState.Error -> item(key = "web-error") {
+                                InlineError(w.message, vm::loadWeb, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            }
+                            is WebState.Ready -> Unit
                         }
-                        is WebState.Error -> item(span = { GridItemSpan(maxLineSpan) }) {
-                            InlineError(w.message, vm::loadWeb, Modifier.padding(horizontal = 16.dp))
-                        }
-                        is WebState.Ready -> items(w.cards, key = { it.id }) { card ->
-                            PosterCard(card, onClick = { onOpenSeries(card.id) })
-                        }
+                    } else if (feed.isEmpty()) {
+                        item(key = "empty-filter") { EmptyFilter(filter) }
                     }
                 }
             }
@@ -256,28 +269,73 @@ private fun play(ctx: Context, e: Entry, ep: Int) {
     ctx.startActivity(PlayerActivity.intent(ctx, e.slug, id, ep))
 }
 
+/** Wall clock that ticks every 30 s (sync labels say "N นาทีก่อน"). */
 @Composable
-private fun SyncChip(state: SyncState, onClick: () -> Unit) {
+private fun rememberNowTicker(): Long {
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             delay(30_000)
             value = System.currentTimeMillis()
         }
     }
-    when (state) {
-        is SyncState.Idle -> {
-            val label = if (state.lastSyncMs <= 0) "ซิงก์แล้ว" else {
-                val min = ((now - state.lastSyncMs) / 60_000).coerceAtLeast(0)
-                if (min < 1) "ซิงก์แล้ว · เมื่อครู่" else "ซิงก์แล้ว · $min นาทีก่อน"
-            }
-            AppChip(label, icon = Icons.Outlined.CloudDone, container = okSoft, content = ok, border = null, onClick = onClick)
+    return now
+}
+
+private fun syncLabel(state: SyncState, now: Long): String = when (state) {
+    is SyncState.Idle ->
+        if (state.lastSyncMs <= 0) "ซิงก์แล้ว" else {
+            val min = ((now - state.lastSyncMs) / 60_000).coerceAtLeast(0)
+            if (min < 1) "ซิงก์แล้ว · เมื่อครู่" else "ซิงก์แล้ว · $min นาทีก่อน"
         }
-        is SyncState.Syncing -> AppChip("กำลังซิงก์…", icon = Icons.Outlined.CloudSync, onClick = onClick)
-        is SyncState.Off -> AppChip("ยังไม่ซิงก์", icon = Icons.Outlined.CloudOff, onClick = onClick)
+    is SyncState.Syncing -> "กำลังซิงก์…"
+    is SyncState.Off -> "ยังไม่ซิงก์"
+    is SyncState.Error -> "ซิงก์ไม่สำเร็จ"
+}
+
+@Composable
+private fun SyncChip(state: SyncState, onClick: () -> Unit) {
+    val label = syncLabel(state, rememberNowTicker())
+    when (state) {
+        is SyncState.Idle -> AppChip(label, icon = Icons.Outlined.CloudDone, container = okSoft, content = ok, border = null, onClick = onClick)
+        is SyncState.Syncing -> AppChip(label, icon = Icons.Outlined.CloudSync, onClick = onClick)
+        is SyncState.Off -> AppChip(label, icon = Icons.Outlined.CloudOff, onClick = onClick)
         is SyncState.Error -> AppChip(
-            "ซิงก์ไม่สำเร็จ", icon = Icons.Outlined.CloudOff,
+            label, icon = Icons.Outlined.CloudOff,
             container = errSoft, content = Color(0xFFFCA5A5), border = null, onClick = onClick,
         )
+    }
+}
+
+/** Phone home header: small mark + name, sync status icon (tap = same as the chip), search icon. */
+@Composable
+private fun HomeTopBar(sync: SyncState, onSync: () -> Unit, onSearch: () -> Unit) {
+    val now = rememberNowTicker()
+    val (icon, tint, dot) = when (sync) {
+        is SyncState.Idle -> Triple(Icons.Outlined.CloudDone, text, ok)
+        is SyncState.Syncing -> Triple(Icons.Outlined.CloudSync, text, null)
+        is SyncState.Off -> Triple(Icons.Outlined.CloudOff, text3, null)
+        is SyncState.Error -> Triple(Icons.Outlined.CloudOff, err, err)
+    }
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(start = 16.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, null, Modifier.size(15.dp), tint = Color.White)
+            }
+            Text("Anime Seven", color = text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Box(contentAlignment = Alignment.Center) {
+            IconButton(onSync, Modifier.size(48.dp)) { Icon(icon, syncLabel(sync, now), tint = tint) }
+            if (dot != null) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 11.dp).size(9.dp)
+                        .clip(CircleShape).background(dot).border(2.dp, bgPane, CircleShape),
+                )
+            }
+        }
+        IconButton(onSearch, Modifier.size(48.dp)) { Icon(Icons.Outlined.Search, "ค้นหา", tint = text) }
     }
 }
 
@@ -304,70 +362,91 @@ private fun sourceLabel(id: Int?): String = when {
     else -> "YouTube"
 }
 
+/** Series page for [id]: the fetched one, else the catalog's own (YouTube / FairyAnime / 4hd work offline from the catalog). */
+private fun detailOf(id: Int?, fetched: Map<Int, SeriesDetail>): SeriesDetail? =
+    id?.let { fetched[it] ?: YtCatalog.detail(it) ?: FairyCatalog.detail(it) ?: FourHdCatalog.detail(it) }
+
+/** Card of a series in the watch history: tap the picture = resume, tap the name = series page. */
 @Composable
-private fun Hero(
+private fun HistoryCard(
     e: Entry,
+    source: FeedSource,
+    detail: SeriesDetail?,
     poster: String?,
-    epLabel: String?,
-    dub: Boolean,
-    sub: Boolean,
+    thumbs: Map<String, String>,
+    statuses: Map<String, EpStatus>,
+    now: Long,
+    onSkip: (Entry) -> Unit,
+    onDelete: (Entry) -> Unit,
     ctx: Context,
     onOpenSeries: (Int) -> Unit,
 ) {
     val r = e.record
-    val rt = resumeTarget(r)
-    val (en, th) = splitTitle(r.title ?: e.slug)
-    val lang = if (dub) " · พากย์ไทย" else if (sub) " · ซับไทย" else ""
-    val epName = if (!epLabel.isNullOrEmpty()) epLabel else "ตอนที่ ${r.ep}"
-    val subtitle = (if (th.isNotEmpty()) "$th · " else "") + epName + lang
-    val progress = if (r.done) 1f else if (r.dur > 0) (r.pos / r.dur).toFloat().coerceIn(0f, 1f) else 0f
-    Box(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).fillMaxWidth().height(300.dp)
-            .clip(RoundedCornerShape(24.dp)).background(surface),
-    ) {
-        Poster(poster, Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp), alignment = BiasAlignment(0f, -0.56f))
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0.18f to Color.Transparent,
-                    0.48f to Color.Black.copy(alpha = 0.7f),
-                    0.92f to Color.Black,
-                ),
-            ),
-        )
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp)) {
-            Text("ดูล่าสุด", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
-            Text(en, color = text, fontSize = 21.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
-            Text(subtitle, color = text2, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp, bottom = if (epLabel != null) 6.dp else 12.dp))
-            if (epLabel != null) {
-                Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AppChip("พากย์ไทย", container = okSoft, content = ok, border = null)
-                    AppChip(sourceLabel(e.seriesId))
-                }
-            }
-            Row(Modifier.padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AppProgressBar(progress, Modifier.weight(1f))
-                Text(
-                    if (r.done) "ดูจบแล้ว" else if (r.dur > 0) "${fmtTime(r.pos)} / ${fmtTime(r.dur)}" else fmtTime(r.pos),
-                    color = text2, fontSize = 12.5.sp,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AppButton(
-                    if (epLabel != null) "ดูต่อ $epLabel"
-                    else if (r.done && r.nextUrl != null) "ดูตอน ${rt.ep}" else "ดูต่อ ตอน ${rt.ep}",
-                    onClick = { play(ctx, e, rt.ep) },
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Filled.PlayArrow,
-                    enabled = e.seriesId != null,
-                )
-                RoundIconButton(
-                    Icons.AutoMirrored.Outlined.FormatListBulleted, "รวมตอน",
-                    onClick = { e.seriesId?.let(onOpenSeries) },
-                )
-            }
-        }
+    val st = remember(r) { cardStateOf(r) }
+    val epObj = detail?.episodes?.firstOrNull { it.ep == st.ep }
+    val epName = epObj?.label?.takeIf { it.isNotBlank() } ?: "ตอน ${st.ep}"
+    val title = "${r.title ?: e.slug} $epName"
+    val videoId = if (source == FeedSource.YouTube) (epObj?.url ?: r.url?.takeIf { st.ep == r.ep })?.let { YouTubePlayer.videoIdOf(it) } else null
+    val key = PrefetchPlanner.key(e.slug, st.ep)
+    VideoCard(
+        thumb = Thumbs.spec(videoId, thumbs[Thumbs.key(e.slug, st.ep)], poster),
+        avatarUrl = poster,
+        title = title,
+        subtitle = joinParts(sourceName(source, detail?.channel), st.status, relativeDay(r.updated, now)),
+        timeLabel = st.timeLabel,
+        progress = st.progress,
+        downloaded = statuses[key]?.state == EpState.Done,
+        playLabel = "เล่นต่อ",
+        onPlay = { if (e.seriesId != null) play(ctx, e, st.ep) },
+        onOpenSeries = { e.seriesId?.let(onOpenSeries) },
+        menu = { dismiss ->
+            DropdownMenuItem(text = { Text("ตั้งเวลาข้าม", color = text) }, onClick = { dismiss(); onSkip(e) })
+            DropdownMenuItem(text = { Text("ลบจากประวัติ", color = text) }, onClick = { dismiss(); onDelete(e) })
+        },
+    )
+}
+
+/** Catalog series never watched: the whole card opens its series page. */
+@Composable
+private fun CatalogCard(d: SeriesDetail, source: FeedSource, downloads: DownloadIndex, showDownloads: Boolean, onOpenSeries: (Int) -> Unit) {
+    val n = downloads.countFor(d.slug, d.id)
+    VideoCard(
+        thumb = Thumbs.spec(null, null, d.posterUrl),
+        avatarUrl = d.posterUrl,
+        title = splitTitle(d.title).first.ifEmpty { d.title },
+        subtitle = joinParts(sourceName(source, d.channel), if (showDownloads && n > 0) "โหลดไว้ $n ตอน" else "ยังไม่ดู"),
+        playLabel = "เปิดหน้าเรื่อง",
+        onPlay = { onOpenSeries(d.id) },
+        onOpenSeries = { onOpenSeries(d.id) },
+    )
+}
+
+/** Latest-on-the-web series never watched. */
+@Composable
+private fun WebCard(card: SeriesCard, downloads: DownloadIndex, showDownloads: Boolean, onOpenSeries: (Int) -> Unit) {
+    val n = downloads.countFor(null, card.id)
+    VideoCard(
+        thumb = Thumbs.spec(null, null, card.posterUrl),
+        avatarUrl = card.posterUrl,
+        title = joinParts(card.title, card.episodeRangeText).replace(" · ", " "),
+        subtitle = joinParts(sourceName(FeedSource.AnimeSeven), if (showDownloads && n > 0) "โหลดไว้ $n ตอน" else "ใหม่ในเว็บ"),
+        playLabel = "เปิดหน้าเรื่อง",
+        onPlay = { onOpenSeries(card.id) },
+        onOpenSeries = { onOpenSeries(card.id) },
+    )
+}
+
+@Composable
+private fun EmptyFilter(filter: HomeFilter) {
+    val msg = when (filter) {
+        HomeFilter.Downloaded -> "ยังไม่มีเรื่องที่โหลดไว้ · เลือกตอนโหลดได้ที่หน้าเรื่อง"
+        HomeFilter.Continue -> "ยังไม่มีเรื่องที่ดูอยู่"
+        else -> "ยังไม่มีรายการในหมวดนี้"
     }
+    Text(
+        msg, color = text3, fontSize = 14.sp, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp),
+    )
 }
 
 @Composable
@@ -491,24 +570,5 @@ private fun EmptyState(onSearch: () -> Unit, onSettings: () -> Unit) {
         )
         AppButton("ค้นหาเรื่อง", onSearch, Modifier.fillMaxWidth().padding(top = 12.dp), icon = Icons.Outlined.Search)
         AppButton("เชื่อมซิงก์ประวัติ", onSettings, Modifier.fillMaxWidth(), icon = Icons.Outlined.CloudDone, style = ButtonStyle.Ghost)
-    }
-}
-
-@Composable
-private fun SkeletonHero() {
-    SkeletonBox(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).fillMaxWidth().height(300.dp),
-        RoundedCornerShape(24.dp),
-    )
-}
-
-@Composable
-private fun SkeletonRow() {
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        SkeletonBox(Modifier.size(width = 64.dp, height = 90.dp), RoundedCornerShape(8.dp))
-        Column(Modifier.weight(1f).padding(top = 8.dp)) {
-            SkeletonBox(Modifier.fillMaxWidth(0.7f).height(12.dp))
-            SkeletonBox(Modifier.padding(top = 10.dp).fillMaxWidth(0.4f).height(10.dp))
-        }
     }
 }

@@ -84,7 +84,7 @@ private class Held(val slug: String, val title: String, val poster: String, val 
 
 /** "ที่โหลดไว้": storage card, running downloads, what is kept per series, download settings (mockup 5). */
 @Composable
-fun DownloadsScreen(onBack: () -> Unit, onOpenSeries: (Int) -> Unit) {
+fun DownloadsScreen(onOpenSeries: (Int) -> Unit, onBack: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val c = ctx.container
     val scope = rememberCoroutineScope()
@@ -133,11 +133,12 @@ fun DownloadsScreen(onBack: () -> Unit, onOpenSeries: (Int) -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(start = if (onBack == null) 16.dp else 8.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            IconButton(onBack, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "กลับ", tint = text) }
+            // a bottom-bar tab now: no back arrow unless a caller wants one
+            if (onBack != null) IconButton(onBack, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "กลับ", tint = text) }
             Text("ที่โหลดไว้", color = text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
