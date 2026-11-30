@@ -16,6 +16,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -46,8 +49,9 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** Landscape was forced by the full-screen button: back goes back to the portrait page. */
-    private var fullscreenForced = false
+    /** Landscape forced: by the full-screen button (back returns to the portrait page) or by the always-full-screen setting (back leaves). */
+    private var fullscreenForced by mutableStateOf(false)
+    private var forcedByPref = false
 
     private val exitFullscreenOnBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = exitForcedFullscreen()
@@ -61,7 +65,12 @@ class PlayerActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         fullscreenForced = savedInstanceState?.getBoolean(STATE_FULLSCREEN) == true
-        exitFullscreenOnBack.isEnabled = fullscreenForced
+        forcedByPref = savedInstanceState?.getBoolean(STATE_BY_PREF) == true
+        if (savedInstanceState == null && !isInMultiWindowMode && container.prefs.alwaysFullscreen.value) {
+            fullscreenForced = true
+            forcedByPref = true
+        }
+        exitFullscreenOnBack.isEnabled = fullscreenForced && !forcedByPref
         onBackPressedDispatcher.addCallback(this, exitFullscreenOnBack)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = AudioManager.STREAM_MUSIC
@@ -77,7 +86,8 @@ class PlayerActivity : ComponentActivity() {
                 PlayerScreen(
                     vm = vm,
                     multiWindow = { isInMultiWindowMode },
-                    onBack = { if (fullscreenForced) exitForcedFullscreen() else finish() },
+                    fullscreenForced = fullscreenForced,
+                    onBack = { if (fullscreenForced && !forcedByPref) exitForcedFullscreen() else finish() },
                     onFullscreen = ::enterForcedFullscreen,
                     onOpenSeries = ::openSeriesPage,
                     onOpenWeb = { url ->
@@ -94,10 +104,11 @@ class PlayerActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_FULLSCREEN, fullscreenForced)
+        outState.putBoolean(STATE_BY_PREF, forcedByPref)
     }
 
     private fun onWatchPage(cfg: Configuration = resources.configuration): Boolean =
-        isWatchPage(cfg.screenWidthDp, cfg.screenHeightDp, isInMultiWindowMode)
+        watchLayoutFor(cfg.screenWidthDp, cfg.screenHeightDp, isInMultiWindowMode, fullscreenForced) != WatchLayout.Full
 
     /**
      * Orientation follows the sensor / the phone's own lock, except while the full-screen button has forced landscape.
@@ -119,6 +130,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun enterForcedFullscreen() {
         fullscreenForced = true
+        forcedByPref = false
         exitFullscreenOnBack.isEnabled = true
         applyWindowMode()
     }
@@ -189,6 +201,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_SERIES_ID = "seriesId"
         const val EXTRA_EP = "ep"
         private const val STATE_FULLSCREEN = "fullscreenForced"
+        private const val STATE_BY_PREF = "forcedByPref"
 
         /** seriesId = anime-seven series id (`/3113/`), ep = episode number to play. */
         fun intent(context: Context, slug: String, seriesId: Int, ep: Int): Intent =

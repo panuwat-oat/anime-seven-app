@@ -134,6 +134,7 @@ fun PlayerScreen(
     onOpenWeb: (String) -> Unit,
     onFullscreen: () -> Unit,
     onOpenSeries: () -> Unit,
+    fullscreenForced: Boolean = false,
 ) {
     val ui by vm.ui.collectAsState()
     val ad by vm.adShowing.collectAsState()
@@ -141,8 +142,9 @@ fun PlayerScreen(
     val multi = multiWindow()
     val layout = if (multi) playerLayoutFor(cfg.screenWidthDp, cfg.screenHeightDp) else PlayerLayout.Overlay
     val panel = layout == PlayerLayout.Panel
-    // portrait window, not split screen: video on top, info + episode list below
-    val watch = isWatchPage(cfg.screenWidthDp, cfg.screenHeightDp, multi)
+    // portrait / unfolded window, not split screen and not forced to full screen: video + info + episode list
+    val watchLayout = watchLayoutFor(cfg.screenWidthDp, cfg.screenHeightDp, multi, fullscreenForced)
+    val watch = watchLayout != WatchLayout.Full
 
     var overlay by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
@@ -321,7 +323,7 @@ fun PlayerScreen(
             }
         }
     } else if (watch) {
-        WatchPage(ui, vm, onOpenSeries, video)
+        WatchPage(ui, vm, onOpenSeries, wide = watchLayout == WatchLayout.Wide, video = video)
     } else {
         Box(Modifier.fillMaxSize().background(Color.Black)) { video() }
     }

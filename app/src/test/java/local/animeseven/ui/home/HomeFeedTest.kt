@@ -139,4 +139,33 @@ class HomeFeedTest {
     @Test fun joinParts_skipsBlank() {
         assertEquals("a · c", joinParts("a", "", null, "c"))
     }
+
+    @Test fun cardActions_downloadOnlyWhenPossible() {
+        val all = listOf(CardAction.OpenSeries, CardAction.DownloadNow, CardAction.Skip, CardAction.Delete)
+        assertEquals(all, cardActions(FeedSource.AnimeSeven, true, null))
+        assertEquals(all, cardActions(FeedSource.FourHd, true, EpState.Failed))
+        val without = listOf(CardAction.OpenSeries, CardAction.Skip, CardAction.Delete)
+        assertEquals(without, cardActions(FeedSource.YouTube, true, null))
+        assertEquals(without, cardActions(FeedSource.Fairy, false, null))
+        assertEquals(without, cardActions(FeedSource.AnimeSeven, true, EpState.Done))
+        assertEquals(without, cardActions(FeedSource.AnimeSeven, true, EpState.Queued))
+    }
+
+    @Test fun latestEpBadge_isTheLastNumber() {
+        assertEquals("ตอน 9", latestEpBadge("ตอนที่ 1-9"))
+        assertEquals("ตอน 24", latestEpBadge("24 ตอน"))
+        assertEquals("ตอน 47", latestEpBadge("ตอนที่ 1-47"))
+        assertEquals(null, latestEpBadge(""))
+        assertEquals(null, latestEpBadge("จบแล้ว"))
+    }
+
+    @Test fun seriesSubline_dropsEmptyParts() {
+        assertEquals("anime-seven · ซับไทย · ยังไม่จบ · 250 ตอน · ดูแล้ว 244", seriesSubline("anime-seven", "ซับไทย", "ยังไม่จบ", 250, 244))
+        assertEquals("FairyAnime · พากย์ไทย · 12 ตอน", seriesSubline("FairyAnime", "พากย์ไทย", "", 12, 0))
+    }
+
+    @Test fun historySeriesId_pageUrlThenCatalogSlug() {
+        assertEquals(3113, historySeriesId("swallowed-star", "https://www.anime-seven.com/3113/"))
+        assertEquals(null, historySeriesId("unknown", null))
+    }
 }

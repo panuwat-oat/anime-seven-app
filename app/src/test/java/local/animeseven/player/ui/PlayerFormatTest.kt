@@ -166,4 +166,15 @@ class WatchPageTest {
         assertEquals("ดูแล้ว", episodeRowStatus(false, true))
         assertEquals("ยังไม่ดู", episodeRowStatus(false, false))
     }
+
+    @Test fun layout_portraitWideFullAndForced() {
+        assertEquals(WatchLayout.Portrait, watchLayoutFor(360, 780, false, false))
+        assertEquals(WatchLayout.Full, watchLayoutFor(780, 360, false, false))
+        assertEquals(WatchLayout.Wide, watchLayoutFor(744, 700, false, false))
+        assertEquals(WatchLayout.Wide, watchLayoutFor(900, 600, false, false))
+        assertEquals(WatchLayout.Full, watchLayoutFor(900, 400, false, false))
+        assertEquals(WatchLayout.Full, watchLayoutFor(360, 780, false, true))
+        assertEquals(WatchLayout.Full, watchLayoutFor(744, 700, false, true))
+        assertEquals(WatchLayout.Full, watchLayoutFor(360, 780, true, false))
+    }
 }

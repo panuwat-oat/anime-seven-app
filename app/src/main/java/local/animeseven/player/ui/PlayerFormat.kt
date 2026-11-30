@@ -75,6 +75,20 @@ fun playerLayoutFor(widthDp: Int, heightDp: Int): PlayerLayout = when {
 fun isWatchPage(widthDp: Int, heightDp: Int, multiWindow: Boolean): Boolean =
     !multiWindow && widthDp > 0 && heightDp > widthDp
 
+/** Watch layouts outside split screen: [Full] = video only, immersive; [Portrait] = video on top, list below; [Wide] = video + info left, episode column right. */
+enum class WatchLayout { Full, Portrait, Wide }
+
+/**
+ * [forcedFullscreen] (full-screen button / always-full-screen setting) = [WatchLayout.Full]. Windows at least 600dp wide
+ * and 480dp tall (unfolded foldable) = [WatchLayout.Wide]; other taller-than-wide windows = [WatchLayout.Portrait].
+ */
+fun watchLayoutFor(widthDp: Int, heightDp: Int, multiWindow: Boolean, forcedFullscreen: Boolean): WatchLayout = when {
+    multiWindow || forcedFullscreen -> WatchLayout.Full
+    widthDp >= 600 && heightDp >= 480 -> WatchLayout.Wide
+    isWatchPage(widthDp, heightDp, false) -> WatchLayout.Portrait
+    else -> WatchLayout.Full
+}
+
 /** Line under the watch page title: "anime-seven · พากย์ไทย · 1080p"; empty parts (and an unknown height) are left out. */
 fun watchSubtitle(source: String, lang: String, heightPx: Int): String =
     listOf(source, lang, if (heightPx > 0) "${heightPx}p" else "").filter { it.isNotBlank() }.joinToString(" · ")

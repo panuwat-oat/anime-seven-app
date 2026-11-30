@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,9 +38,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -227,7 +230,7 @@ private fun EdgeSeekBar(
 
 /** Portrait watch page: [video] (16:9, under the status bar) then title, series row, chips and the episode list. */
 @Composable
-internal fun WatchPage(ui: UiState, vm: PlayerViewModel, onOpenSeries: () -> Unit, video: @Composable BoxScope.() -> Unit) {
+internal fun WatchPage(ui: UiState, vm: PlayerViewModel, onOpenSeries: () -> Unit, wide: Boolean, video: @Composable BoxScope.() -> Unit) {
     val ctx = LocalContext.current
     val c = ctx.container
     val history by c.history.history.collectAsState()
@@ -265,120 +268,146 @@ internal fun WatchPage(ui: UiState, vm: PlayerViewModel, onOpenSeries: () -> Uni
         return Thumbs.spec(videoId, thumbs[Thumbs.key(vm.slug, ep)], ui.seriesPoster)
     }
 
-    Column(Modifier.fillMaxSize().background(bg)) {
+    val videoBox: @Composable () -> Unit = {
         Box(
             Modifier.fillMaxWidth().background(Color.Black)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .consumeWindowInsets(WindowInsets.safeDrawing),
         ) { Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) { video() } }
+    }
 
-        val list = rememberLazyListState()
-        LaunchedEffect(ui.ep) { list.scrollToItem(0) }
-        LazyColumn(
-            Modifier.fillMaxWidth().weight(1f), state = list,
-            contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp),
-        ) {
-            item(key = "title") {
-                Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
-                    Text(
-                        "${ui.fullTitle.ifBlank { ui.seriesTitle }} ${epName(ui)}".trim(),
-                        color = text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    )
-                    val sub = watchSubtitle(ui.sourceLabel, ui.langLabel, ui.videoHeight)
-                    if (sub.isNotEmpty()) Text(sub, color = text3, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                }
+    // title, series row and chips: under the video (portrait) or under it in the left column (unfolded)
+    val info: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
+                Text(
+                    "${ui.fullTitle.ifBlank { ui.seriesTitle }} ${epName(ui)}".trim(),
+                    color = text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                )
+                val sub = watchSubtitle(ui.sourceLabel, ui.langLabel, ui.videoHeight)
+                if (sub.isNotEmpty()) Text(sub, color = text3, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
             if (loaded) {
-                item(key = "series") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Poster(ui.seriesPoster, Modifier.size(36.dp), shape = CircleShape, alignment = androidx.compose.ui.BiasAlignment(0f, -0.7f))
+                    Column(Modifier.weight(1f)) {
+                        Text(ui.seriesTitle, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${ui.episodes.size} ตอน · ดูแล้ว ${watched.size}", color = text3, fontSize = 12.sp, maxLines = 1)
+                    }
+                    Box(
+                        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onOpenSeries),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Poster(ui.seriesPoster, Modifier.size(36.dp), shape = CircleShape, alignment = androidx.compose.ui.BiasAlignment(0f, -0.7f))
-                        Column(Modifier.weight(1f)) {
-                            Text(ui.seriesTitle, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${ui.episodes.size} ตอน · ดูแล้ว ${watched.size}", color = text3, fontSize = 12.sp, maxLines = 1)
-                        }
                         Box(
-                            Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onOpenSeries),
+                            Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(text).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(text).padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.Center,
-                            ) { Text("หน้าเรื่อง", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-                        }
+                        ) { Text("หน้าเรื่อง", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
-                item(key = "chips") {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        WatchChip(Icons.Rounded.ContentCut, "ข้าม OP/ED", onClick = { showSkip = true })
-                        if (!vm.isYoutube && vm.slug.isNotEmpty() && ui.episodes.isNotEmpty()) {
-                            val st = statuses[PrefetchPlanner.key(vm.slug, ui.ep)]
-                            when (st?.state) {
-                                null -> WatchChip(Icons.Rounded.Download, "โหลดเก็บ") {
-                                    if (Downloads.isMetered(ctx) && !c.prefs.downloadMetered.value) askMetered = true else enqueueCurrent(false)
-                                }
-                                EpState.Done -> WatchChip(Icons.Rounded.CheckCircle, "โหลดไว้แล้ว", tint = ok, onClick = null)
-                                EpState.Failed -> WatchChip(Icons.Rounded.Refresh, "โหลดไม่สำเร็จ · ลองใหม่") {
-                                    if (st.manual) Downloads.retry(ctx, vm.slug, ui.ep) else enqueueCurrent(false)
-                                }
-                                EpState.Downloading -> WatchChip(Icons.Rounded.Download, "กำลังโหลด ${st.percent.toInt()}%", onClick = null)
-                                EpState.Queued -> WatchChip(Icons.Rounded.Download, "รอคิวโหลด", onClick = null)
-                                EpState.Paused -> WatchChip(Icons.Rounded.Download, "หยุดโหลดไว้", onClick = null)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    WatchChip(Icons.Rounded.ContentCut, "ข้าม OP/ED", onClick = { showSkip = true })
+                    if (!vm.isYoutube && vm.slug.isNotEmpty() && ui.episodes.isNotEmpty()) {
+                        val st = statuses[PrefetchPlanner.key(vm.slug, ui.ep)]
+                        when (st?.state) {
+                            null -> WatchChip(Icons.Rounded.Download, "โหลดเก็บ") {
+                                if (Downloads.isMetered(ctx) && !c.prefs.downloadMetered.value) askMetered = true else enqueueCurrent(false)
                             }
+                            EpState.Done -> WatchChip(Icons.Rounded.CheckCircle, "โหลดไว้แล้ว", tint = ok, onClick = null)
+                            EpState.Failed -> WatchChip(Icons.Rounded.Refresh, "โหลดไม่สำเร็จ · ลองใหม่") {
+                                if (st.manual) Downloads.retry(ctx, vm.slug, ui.ep) else enqueueCurrent(false)
+                            }
+                            EpState.Downloading -> WatchChip(Icons.Rounded.Download, "กำลังโหลด ${st.percent.toInt()}%", onClick = null)
+                            EpState.Queued -> WatchChip(Icons.Rounded.Download, "รอคิวโหลด", onClick = null)
+                            EpState.Paused -> WatchChip(Icons.Rounded.Download, "หยุดโหลดไว้", onClick = null)
                         }
-                        var rateOpen by remember { mutableStateOf(false) }
+                    }
+                    var rateOpen by remember { mutableStateOf(false) }
+                    Box {
+                        WatchChip(Icons.Rounded.Speed, formatRate(ui.rate)) { rateOpen = true }
+                        DropdownMenu(rateOpen, { rateOpen = false }, containerColor = surface3) {
+                            RateMenuItems(ui, vm) { rateOpen = false }
+                        }
+                    }
+                    if (ui.audioTracks.size >= 2) {
+                        var audioOpen by remember { mutableStateOf(false) }
+                        val cur = ui.audioTracks.firstOrNull { it.selected }
                         Box {
-                            WatchChip(Icons.Rounded.Speed, formatRate(ui.rate)) { rateOpen = true }
-                            DropdownMenu(rateOpen, { rateOpen = false }, containerColor = surface3) {
-                                RateMenuItems(ui, vm) { rateOpen = false }
-                            }
-                        }
-                        if (ui.audioTracks.size >= 2) {
-                            var audioOpen by remember { mutableStateOf(false) }
-                            val cur = ui.audioTracks.firstOrNull { it.selected }
-                            Box {
-                                WatchChip(Icons.Rounded.Audiotrack, "เสียง: " + (cur?.let { audioShortName(it.language, it.label) } ?: "-")) { audioOpen = true }
-                                DropdownMenu(audioOpen, { audioOpen = false }, containerColor = surface3) {
-                                    AudioMenuItems(ui, vm) { audioOpen = false }
-                                }
+                            WatchChip(Icons.Rounded.Audiotrack, "เสียง: " + (cur?.let { audioShortName(it.language, it.label) } ?: "-")) { audioOpen = true }
+                            DropdownMenu(audioOpen, { audioOpen = false }, containerColor = surface3) {
+                                AudioMenuItems(ui, vm) { audioOpen = false }
                             }
                         }
                     }
                 }
-                item(key = "upnext") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 6.dp).background(bg).padding(start = 14.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("ตอนถัดไป", color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text("เล่นต่ออัตโนมัติ", color = text2, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp))
-                        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                            AppSwitch(autoNext) { c.prefs.setAutoNext(it) }
-                        }
+            }
+        }
+    }
+
+    // "ตอนถัดไป" header + rows (current and later, then the earlier ones)
+    val episodes: LazyListScope.() -> Unit = {
+        if (loaded) {
+            item(key = "upnext") {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 6.dp).padding(start = 14.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("ตอนถัดไป", color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("เล่นต่ออัตโนมัติ", color = text2, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp))
+                    Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                        AppSwitch(autoNext) { c.prefs.setAutoNext(it) }
                     }
                 }
-                items(order.upcoming, key = { "ep-$it" }) { ep ->
-                    EpisodeRow(ep, byEp[ep], ui, ep == ui.ep, ep in watched, statuses[PrefetchPlanner.key(vm.slug, ep)]?.state == EpState.Done, thumbOf(ep)) { vm.switchTo(ep) }
+            }
+            items(order.upcoming, key = { "ep-$it" }) { ep ->
+                EpisodeRow(ep, byEp[ep], ui, ep == ui.ep, ep in watched, statuses[PrefetchPlanner.key(vm.slug, ep)]?.state == EpState.Done, thumbOf(ep), wide) { vm.switchTo(ep) }
+            }
+            if (order.earlier.isNotEmpty()) {
+                item(key = "earlier") {
+                    Text(
+                        "ตอนก่อนหน้า", color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp),
+                    )
                 }
-                if (order.earlier.isNotEmpty()) {
-                    item(key = "earlier") {
-                        Text(
-                            "ตอนก่อนหน้า", color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp),
-                        )
-                    }
-                    items(order.earlier, key = { "ep-$it" }) { ep ->
-                        EpisodeRow(ep, byEp[ep], ui, false, ep in watched, statuses[PrefetchPlanner.key(vm.slug, ep)]?.state == EpState.Done, thumbOf(ep)) { vm.switchTo(ep) }
-                    }
+                items(order.earlier, key = { "ep-$it" }) { ep ->
+                    EpisodeRow(ep, byEp[ep], ui, false, ep in watched, statuses[PrefetchPlanner.key(vm.slug, ep)]?.state == EpState.Done, thumbOf(ep), wide) { vm.switchTo(ep) }
                 }
+            }
+        }
+    }
+
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+    val list = rememberLazyListState()
+    LaunchedEffect(ui.ep) { list.scrollToItem(0) }
+    if (!wide) {
+        Column(Modifier.fillMaxSize().background(bg)) {
+            videoBox()
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list, contentPadding = PaddingValues(bottom = navBottom)) {
+                item(key = "info") { info() }
+                episodes()
+            }
+        }
+    } else {
+        // unfolded: video + info on the left, 300dp "ตอนถัดไป" column on the right
+        Row(Modifier.fillMaxSize().background(bg)) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                videoBox()
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = navBottom)) { info() }
+            }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(line))
+            Column(
+                Modifier.width(300.dp).fillMaxHeight()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)),
+            ) {
+                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = navBottom)) { episodes() }
             }
         }
     }
@@ -421,6 +450,7 @@ private fun EpisodeRow(
     watched: Boolean,
     downloaded: Boolean,
     thumb: ThumbSpec,
+    narrow: Boolean,
     onClick: () -> Unit,
 ) {
     val name = episode?.label?.takeIf { it.isNotBlank() } ?: "ตอน $ep"
@@ -430,7 +460,7 @@ private fun EpisodeRow(
             .padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.width(136.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
+        Box(Modifier.width(if (narrow) 112.dp else 136.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
             VideoThumb(thumb, Modifier.fillMaxSize())
             if (current && ui.durSec > 0) {
                 Text(

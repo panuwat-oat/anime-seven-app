@@ -89,7 +89,16 @@ import local.animeseven.ui.components.AppChip
 import local.animeseven.ui.components.AppProgressBar
 import local.animeseven.ui.components.ButtonStyle
 import local.animeseven.ui.components.InlineError
+import local.animeseven.ui.components.CardMenuOption
+import local.animeseven.ui.components.CardMenuSheet
 import local.animeseven.ui.components.FeedChip
+import local.animeseven.ui.components.VideoRow
+import local.animeseven.ui.downloads.rememberDownloadStarter
+import local.animeseven.download.SeriesRef
+import local.animeseven.data.Episode
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Download
 import local.animeseven.ui.components.Poster
 import local.animeseven.ui.components.SkeletonVideoCard
 import local.animeseven.ui.components.VideoCard
@@ -137,6 +146,7 @@ fun HomeScreen(
     var skipTarget by remember { mutableStateOf<Entry?>(null) }
     var selectedSlug by rememberSaveable { mutableStateOf<String?>(null) }
     var filterName by rememberSaveable { mutableStateOf(HomeFilter.All.name) }
+    val startDownload = rememberDownloadStarter()
     val filter = HomeFilter.of(filterName)
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
@@ -165,7 +175,11 @@ fun HomeScreen(
                     TopBar("ดูต่อ") { syncChip() }
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                         items(entries, key = { it.slug }) { e ->
-                            EntryRow(e, posterOf(e), labelOf(e), selected = e.slug == selected.slug, onClick = { selectedSlug = e.slug }, onSkip = onSkip, onDelete = onDelete)
+                            val st = cardStateOf(e.record)
+                            WideRow(
+                                e, st, posterOf(e), thumbs, labelOf(e), selected = e.slug == selected.slug,
+                                onClick = { selectedSlug = e.slug }, onSkip = onSkip, onDelete = onDelete,
+                            )
                         }
                         if (YtCatalog.all().isNotEmpty()) item { YoutubeRow(onOpenSeries) }
                         if (FairyCatalog.all().isNotEmpty()) item { FairyRow(onOpenSeries) }
@@ -222,7 +236,7 @@ fun HomeScreen(
                     items(feed, key = { it.key }) { ref ->
                         when (ref.kind) {
                             FeedKind.History -> entryBySlug[ref.slug]?.let { e ->
-                                HistoryCard(e, ref.source, detailOf(e.seriesId, details), posterOf(e), thumbs, statuses, now, onSkip, onDelete, ctx, onOpenSeries)
+                                HistoryCard(e, ref.source, detailOf(e.seriesId, details), posterOf(e), thumbs, statuses, now, onSkip, onDelete, ctx, onOpenSeries, startDownload)
                             }
                             FeedKind.Catalog -> ref.seriesId?.let { id -> detailOf(id, details) }?.let { d ->
                                 CatalogCard(d, ref.source, downloads, filter == HomeFilter.Downloaded, onOpenSeries)
@@ -380,28 +394,87 @@ private fun HistoryCard(
     onDelete: (Entry) -> Unit,
     ctx: Context,
     onOpenSeries: (Int) -> Unit,
+    startDownload: (SeriesRef, List<Episode>) -> Unit,
 ) {
     val r = e.record
     val st = remember(r) { cardStateOf(r) }
+    var sheet by remember { mutableStateOf(false) }
     val epObj = detail?.episodes?.firstOrNull { it.ep == st.ep }
     val epName = epObj?.label?.takeIf { it.isNotBlank() } ?: "ตอน ${st.ep}"
     val title = "${r.title ?: e.slug} $epName"
     val videoId = if (source == FeedSource.YouTube) (epObj?.url ?: r.url?.takeIf { st.ep == r.ep })?.let { YouTubePlayer.videoIdOf(it) } else null
     val key = PrefetchPlanner.key(e.slug, st.ep)
+    val thumb = Thumbs.spec(videoId, thumbs[Thumbs.key(e.slug, st.ep)], poster)
+    val dlState = statuses[key]?.state
     VideoCard(
-        thumb = Thumbs.spec(videoId, thumbs[Thumbs.key(e.slug, st.ep)], poster),
+        thumb = thumb,
         avatarUrl = poster,
         title = title,
         subtitle = joinParts(sourceName(source, detail?.channel), st.status, relativeDay(r.updated, now)),
         timeLabel = st.timeLabel,
         progress = st.progress,
-        downloaded = statuses[key]?.state == EpState.Done,
+        downloaded = dlState == EpState.Done,
         playLabel = "เล่นต่อ",
         onPlay = { if (e.seriesId != null) play(ctx, e, st.ep) },
         onOpenSeries = { e.seriesId?.let(onOpenSeries) },
-        menu = { dismiss ->
-            DropdownMenuItem(text = { Text("ตั้งเวลาข้าม", color = text) }, onClick = { dismiss(); onSkip(e) })
-            DropdownMenuItem(text = { Text("ลบจากประวัติ", color = text) }, onClick = { dismiss(); onDelete(e) })
+        onMenu = { sheet = true },
+    )
+    if (sheet) {
+        val actions = cardActions(source, canResolveEpisode = e.seriesId != null && epObj != null, download = dlState)
+        CardMenuSheet(
+            thumb = thumb,
+            title = title,
+            status = if (st.timeLabel != null) "${st.status.substringBefore(" เหลือ")} ${st.timeLabel}" else st.status,
+            options = actions.map { a ->
+                when (a) {
+                    CardAction.OpenSeries -> CardMenuOption(Icons.Outlined.LiveTv, "ไปหน้าเรื่อง") { sheet = false; e.seriesId?.let(onOpenSeries) }
+                    CardAction.DownloadNow -> CardMenuOption(Icons.Outlined.Download, "โหลดตอนนี้เก็บไว้") {
+                        sheet = false
+                        val id = e.seriesId
+                        if (id != null && epObj != null) {
+                            startDownload(SeriesRef(id, e.slug, splitTitle(detail?.title ?: r.title ?: e.slug).first, poster.orEmpty()), listOf(epObj))
+                        }
+                    }
+                    CardAction.Skip -> CardMenuOption(Icons.Outlined.ContentCut, "ตั้งเวลาข้าม OP/ED") { sheet = false; onSkip(e) }
+                    CardAction.Delete -> CardMenuOption(Icons.Outlined.Delete, "ลบออกจากประวัติ", danger = true) { sheet = false; onDelete(e) }
+                }
+            },
+            onDismiss = { sheet = false },
+        )
+    }
+}
+
+/** Wide-window list row: 104dp 16:9 picture with a red line, name and status; the ⋮ menu is the old one. */
+@Composable
+private fun WideRow(
+    e: Entry,
+    st: CardState,
+    poster: String?,
+    thumbs: Map<String, String>,
+    epLabel: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onSkip: (Entry) -> Unit,
+    onDelete: (Entry) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val r = e.record
+    VideoRow(
+        thumb = Thumbs.spec(null, thumbs[Thumbs.key(e.slug, st.ep)], poster),
+        title = r.title ?: e.slug,
+        subtitle = joinParts(epLabel ?: "ตอน ${st.ep}", st.timeLabel ?: st.status),
+        thumbWidth = 104.dp,
+        progress = st.progress,
+        selected = selected,
+        onClick = onClick,
+        trailing = {
+            Box {
+                IconButton({ menu = true }, Modifier.size(48.dp)) { Icon(Icons.Outlined.MoreVert, "เมนู", tint = text3) }
+                DropdownMenu(menu, { menu = false }, containerColor = surface3) {
+                    DropdownMenuItem(text = { Text("ตั้งเวลาข้าม", color = text) }, onClick = { menu = false; onSkip(e) })
+                    DropdownMenuItem(text = { Text("ลบจากประวัติ", color = text) }, onClick = { menu = false; onDelete(e) })
+                }
+            }
         },
     )
 }
@@ -446,52 +519,6 @@ private fun EmptyFilter(filter: HomeFilter) {
     Text(
         msg, color = text3, fontSize = 14.sp, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp),
-    )
-}
-
-@Composable
-private fun EntryRow(
-    e: Entry,
-    poster: String?,
-    epLabel: String?,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onSkip: (Entry) -> Unit,
-    onDelete: (Entry) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val r = e.record
-    val status = when {
-        epLabel != null -> when {
-            r.done -> "ดูจบ $epLabel"
-            r.dur > 0 -> "$epLabel · ${fmtTime(r.pos)} / ${fmtTime(r.dur)} · พากย์ไทย · ${sourceLabel(e.seriesId)}"
-            else -> "$epLabel · พากย์ไทย · ${sourceLabel(e.seriesId)}"
-        }
-        r.done -> "ดูจบตอน ${r.ep} → ตอน ${r.ep + 1}"
-        r.dur > 0 -> "ตอน ${r.ep} · เหลือ ${kotlin.math.ceil((r.dur - r.pos).coerceAtLeast(0.0) / 60).toInt()} นาที"
-        else -> "ตอน ${r.ep}"
-    }
-    val progress = if (r.done || r.dur <= 0) 0f else (r.pos / r.dur).toFloat()
-    var menu by remember { mutableStateOf(false) }
-    SeriesItemRow(
-        title = r.title ?: e.slug,
-        status = status,
-        progress = progress,
-        posterUrl = poster,
-        modifier = modifier,
-        selected = selected,
-        onClick = onClick,
-        trailing = {
-            Box {
-                IconButton({ menu = true }, Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.MoreVert, "เมนู", tint = text3)
-                }
-                DropdownMenu(menu, { menu = false }, containerColor = surface3) {
-                    DropdownMenuItem(text = { Text("ตั้งเวลาข้าม", color = text) }, onClick = { menu = false; onSkip(e) })
-                    DropdownMenuItem(text = { Text("ลบจากประวัติ", color = text) }, onClick = { menu = false; onDelete(e) })
-                }
-            }
-        },
     )
 }
 

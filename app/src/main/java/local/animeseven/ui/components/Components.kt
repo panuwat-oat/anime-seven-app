@@ -3,7 +3,9 @@ package local.animeseven.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,7 +32,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -188,6 +194,18 @@ fun TopBar(title: String, modifier: Modifier = Modifier, trailing: @Composable (
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(title, color = text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        trailing()
+    }
+}
+
+/** Flat page title of a bottom-bar tab (17sp bold) with optional trailing icon buttons. Handles the status-bar inset. */
+@Composable
+fun PageHeader(title: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
+    Row(
+        modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = text, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         trailing()
     }
 }
@@ -377,6 +395,7 @@ fun VideoThumb(spec: ThumbSpec, modifier: Modifier = Modifier, shape: Shape = Ro
  * Feed card: 16:9 picture (tap = [onPlay]), duration chip, red progress line, "downloaded" tag; under it a round
  * series picture + 2-line title (tap = [onOpenSeries]) + one-line subtitle + optional ⋮ menu ([menu] draws its items).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoCard(
     thumb: ThumbSpec,
@@ -390,13 +409,16 @@ fun VideoCard(
     timeLabel: String? = null,
     progress: Float = 0f,
     downloaded: Boolean = false,
-    menu: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    onMenu: (() -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .semantics { contentDescription = "$playLabel: $title" }
-                .clickable(role = Role.Button, onClickLabel = playLabel, onClick = onPlay),
+                .combinedClickable(
+                    role = Role.Button, onClickLabel = playLabel, onClick = onPlay,
+                    onLongClickLabel = "เมนู", onLongClick = onMenu,
+                ),
         ) {
             VideoThumb(thumb, Modifier.fillMaxSize())
             if (downloaded) {
@@ -425,12 +447,15 @@ fun VideoCard(
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 12.dp, end = if (menu == null) 12.dp else 0.dp),
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 12.dp, end = if (onMenu == null) 12.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClickLabel = "เปิดหน้าเรื่อง", onClick = onOpenSeries),
+                    .combinedClickable(
+                        role = Role.Button, onClickLabel = "เปิดหน้าเรื่อง", onClick = onOpenSeries,
+                        onLongClickLabel = "เมนู", onLongClick = onMenu,
+                    ),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Poster(avatarUrl, Modifier.size(36.dp), shape = CircleShape, alignment = BiasAlignment(0f, -0.7f))
@@ -445,12 +470,8 @@ fun VideoCard(
                     )
                 }
             }
-            if (menu != null) {
-                var open by remember { mutableStateOf(false) }
-                Box(Modifier.size(48.dp).offset(y = (-6).dp)) {
-                    IconButton({ open = true }, Modifier.size(48.dp)) { Icon(Icons.Outlined.MoreVert, "เมนูของ $title", tint = text2) }
-                    DropdownMenu(open, { open = false }, containerColor = surface3) { menu { open = false } }
-                }
+            if (onMenu != null) {
+                IconButton(onMenu, Modifier.size(48.dp).offset(y = (-6).dp)) { Icon(Icons.Outlined.MoreVert, "เมนูของ $title", tint = text2) }
             }
         }
     }
@@ -466,6 +487,93 @@ fun SkeletonVideoCard(modifier: Modifier = Modifier) {
             Column(Modifier.weight(1f)) {
                 SkeletonBox(Modifier.fillMaxWidth(0.8f).height(13.dp))
                 SkeletonBox(Modifier.padding(top = 8.dp).fillMaxWidth(0.5f).height(11.dp))
+            }
+        }
+    }
+}
+
+/** Row with a 16:9 picture on the left (mockup `.lr` / `.er`): search results, wide home list, downloads. */
+@Composable
+fun VideoRow(
+    thumb: ThumbSpec,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    thumbWidth: Dp = 136.dp,
+    badge: String? = null,
+    progress: Float = 0f,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    extra: @Composable () -> Unit = {},
+    trailing: @Composable () -> Unit = {},
+) {
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .background(if (selected) surface3 else Color.Transparent)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(start = 14.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.width(thumbWidth).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
+            VideoThumb(thumb, Modifier.fillMaxSize())
+            if (!badge.isNullOrEmpty()) {
+                Text(
+                    badge, color = text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
+            if (progress > 0f) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.28f))) {
+                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxSize().background(accent))
+                }
+            }
+        }
+        Column(Modifier.weight(1f).padding(top = 2.dp)) {
+            Text(title, color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = text3, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            extra()
+        }
+        trailing()
+    }
+}
+
+/** One line of [CardMenuSheet]. */
+data class CardMenuOption(val icon: ImageVector, val label: String, val danger: Boolean = false, val onClick: () -> Unit)
+
+/** Bottom sheet of a feed card (mockup 3): picture + title + status on top, then the actions. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CardMenuSheet(thumb: ThumbSpec, title: String, status: String, options: List<CardMenuOption>, onDismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = surface2,
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+    ) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 10.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                VideoThumb(thumb, Modifier.width(96.dp).aspectRatio(16f / 9f), RoundedCornerShape(6.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (status.isNotEmpty()) Text(status, color = text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+            options.forEach { o ->
+                Row(
+                    Modifier.fillMaxWidth().height(50.dp).clickable(role = Role.Button, onClick = o.onClick).padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    val tint = if (o.danger) Color(0xFFFCA5A5) else text
+                    Icon(o.icon, null, Modifier.size(22.dp), tint = if (o.danger) tint else text2)
+                    Text(o.label, color = tint, fontSize = 14.sp)
+                }
             }
         }
     }

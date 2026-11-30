@@ -9,6 +9,7 @@ import local.animeseven.download.PrefetchPlanner
 import local.animeseven.sync.Record
 import local.animeseven.sync.resumeTarget
 import local.animeseven.ui.fmtTime
+import local.animeseven.ui.seriesIdOf
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -146,3 +147,29 @@ fun relativeDay(updatedMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefaul
 
 /** Second line of a card: parts that are blank are left out. */
 fun joinParts(vararg parts: String?): String = parts.filter { !it.isNullOrBlank() }.joinToString(" · ")
+
+/** Actions in a history card's ⋮ / long-press sheet, top to bottom. */
+enum class CardAction { OpenSeries, DownloadNow, Skip, Delete }
+
+/**
+ * "โหลดตอนนี้เก็บไว้" is offered only for a source that can download (not YouTube), when the series and the
+ * episode are known ([canResolveEpisode]) and the episode has no download yet ([download] null or failed).
+ */
+fun cardActions(source: FeedSource, canResolveEpisode: Boolean, download: EpState?): List<CardAction> = buildList {
+    add(CardAction.OpenSeries)
+    if (source != FeedSource.YouTube && canResolveEpisode && (download == null || download == EpState.Failed)) add(CardAction.DownloadNow)
+    add(CardAction.Skip)
+    add(CardAction.Delete)
+}
+
+/** "ตอนที่ 1-9" -> "ตอน 9", "24 ตอน" -> "ตอน 24": the last number in the range text, null when there is none. */
+fun latestEpBadge(rangeText: String): String? =
+    Regex("""\d+""").findAll(rangeText).lastOrNull()?.value?.let { "ตอน $it" }
+
+/** Series a history record belongs to (anime-seven page url, else a catalog slug). */
+fun historySeriesId(slug: String, seriesUrl: String?): Int? =
+    seriesIdOf(seriesUrl) ?: YtCatalog.idForSlug(slug) ?: FourHdCatalog.idForSlug(slug) ?: FairyCatalog.idForSlug(slug)
+
+/** Line under the series page title: "<source> · dub/sub · status · N ตอน · ดูแล้ว M" (watched left out when 0). */
+fun seriesSubline(source: String, lang: String, extra: String, total: Int, watched: Int): String =
+    joinParts(source, lang, extra, if (total > 0) "$total ตอน" else null, if (watched > 0) "ดูแล้ว $watched" else null)

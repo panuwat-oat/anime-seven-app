@@ -70,6 +70,9 @@ import local.animeseven.ui.theme.text3
 import local.animeseven.update.UpdateChecker
 import local.animeseven.update.UpdatePrompt
 import local.animeseven.update.UpdateToast
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import local.animeseven.download.EpState
 import okhttp3.OkHttpClient
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -176,8 +179,13 @@ private fun AppRoot(pendingSeries: Int?, onPendingConsumed: () -> Unit) {
     val route = entry?.destination?.route
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     val updateDot = UpdateChecker.of(LocalContext.current).info.collectAsState().value != null
+    val container = LocalContext.current.container
+    val downloading by remember { container.prefetchStatus.statuses.map { m -> m.values.any { it.state == EpState.Downloading } }.distinctUntilChanged() }
+        .collectAsState(false)
     val tabIcon: @Composable (Tab) -> Unit = { t ->
-        BadgedBox(badge = { if (t.route == "settings" && updateDot) Badge() }) { Icon(t.icon, contentDescription = t.label) }
+        BadgedBox(badge = { if ((t.route == "settings" && updateDot) || (t.route == DOWNLOADS_ROUTE && downloading)) Badge() }) {
+            Icon(t.icon, contentDescription = t.label + if (t.route == DOWNLOADS_ROUTE && downloading) " (กำลังโหลด)" else "")
+        }
     }
 
     // Which tab is highlighted: the current one; on a series page keep the last tab.
@@ -195,10 +203,10 @@ private fun AppRoot(pendingSeries: Int?, onPendingConsumed: () -> Unit) {
                     onOpenSettings = { nav.goTab("settings") },
                 )
             }
-            composable("search") { SearchScreen(onOpenSeries = { nav.navigate("series/$it") }) }
+            composable("search") { SearchScreen(onOpenSeries = { nav.navigate("series/$it") }, onBack = { nav.goTab("home") }) }
             composable("settings") { SettingsScreen(onOpenDownloads = { nav.navigate(DOWNLOADS_ROUTE) }) }
             composable(DOWNLOADS_ROUTE) {
-                DownloadsScreen(onOpenSeries = { nav.navigate("series/$it") })
+                DownloadsScreen(onOpenSeries = { nav.navigate("series/$it") }, onOpenSettings = { nav.goTab("settings") })
             }
             composable(SERIES_ROUTE, arguments = listOf(navArgument("id") { type = NavType.IntType })) { e ->
                 SeriesPane(

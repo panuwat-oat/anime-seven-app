@@ -100,6 +100,10 @@ import local.animeseven.ui.components.InlineError
 import local.animeseven.ui.components.RoundIconButton
 import local.animeseven.ui.components.SkeletonBox
 import local.animeseven.ui.components.Tag
+import local.animeseven.data.Thumbs
+import local.animeseven.ui.home.feedSourceOf
+import local.animeseven.ui.home.seriesSubline
+import local.animeseven.ui.home.sourceName
 import local.animeseven.ui.fmtTime
 import local.animeseven.ui.splitTitle
 import local.animeseven.ui.theme.accent
@@ -179,7 +183,7 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
     val c = LocalContext.current.container
     val ctx = LocalContext.current
     val history by c.history.history.collectAsStateWithLifecycle()
-    val speed by c.prefs.playbackRate.collectAsStateWithLifecycle()
+    val thumbs by c.epThumbs.urls.collectAsStateWithLifecycle()
     val dlAll by c.prefetchStatus.statuses.collectAsStateWithLifecycle()
     val pendingDel by Downloads.pendingDeletes.collectAsStateWithLifecycle()
     val meteredPref by c.prefs.downloadMetered.collectAsStateWithLifecycle()
@@ -258,9 +262,25 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
     val resumeEp = rt?.ep ?: eps.firstOrNull()?.ep ?: 1
     val resumePos = rt?.pos ?: 0.0
     val resumeName = eps.firstOrNull { it.ep == resumeEp }?.label?.takeIf { it.isNotEmpty() } ?: "ตอน $resumeEp"
-    val resumeLabel =
-        if (rt != null) "ดูต่อ $resumeName" + (if (rt.pos > 0) " · ${fmtTime(rt.pos)}" else "")
-        else "เริ่มดู $resumeName"
+    val resumeLabel = if (rt != null) "เล่นต่อ $resumeName" else "เริ่มดู $resumeName"
+    // header picture: the last watched episode's still (YouTube: its thumbnail), else the poster cropped
+    val lastEpObj = record?.let { r -> eps.firstOrNull { it.ep == r.ep } }
+    val headThumb = Thumbs.spec(
+        if (detail.youtube) lastEpObj?.url?.let { YouTubePlayer.videoIdOf(it) } else null,
+        record?.let { thumbs[Thumbs.key(slug, it.ep)] },
+        detail.posterUrl,
+    )
+    val subline = seriesSubline(
+        sourceName(feedSourceOf(detail.id), detail.channel.takeIf { it.isNotBlank() }),
+        if (detail.dub) "พากย์ไทย" else if (detail.sub) "ซับไทย" else "",
+        when {
+            detail.youtube -> "${detail.seasons.size} ภาค"
+            detail.fourHd -> if (detail.seasons.isNotEmpty()) "${detail.seasons.size} ซีซั่น" else ""
+            detail.fairy -> ""
+            else -> if (detail.finished) "จบแล้ว" else "ยังไม่จบ"
+        },
+        eps.size, watched.size,
+    )
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
@@ -269,34 +289,16 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
                     ticks.size, onClose = ::exitSelect,
                     onAll = { selected = DownloadSelection.toggleAll(ticks, DownloadSelection.page(tabs[tabIdx].eps.map { it.ep }) { statusOf(it) }) },
                 )
-                else if (inline) InlineHeader(detail, resumeLabel, record?.let { progressOf(it.pos, it.dur, it.done) } ?: 0f, canPlay) { playChecked(resumeEp) }
-                else BlurHeader(detail, onBack, record != null, onSkip = { showSkip = true }, onDelete = { c.history.delete(slug) })
+                else SeriesHeader(
+                    title = detail.title, description = detail.description, subline = subline, thumb = headThumb,
+                    playLabel = resumeLabel, canPlay = canPlay, onPlay = { playChecked(resumeEp) },
+                    onBack = if (inline) null else onBack,
+                    onDownload = if (downloadable) ({ selecting = true; selected = emptySet() }) else null,
+                    onSkip = if (slug.isNotEmpty()) ({ showSkip = true }) else null,
+                    onDeleteHistory = if (record != null) ({ c.history.delete(slug) }) else null,
+                )
             }
-            if (selecting) {
-                // select mode keeps only the bar, the quick chips, the tabs and the grid
-            } else if (inline) {
-                item {
-                    Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp)) {
-                        val (en, th) = splitTitle(detail.title)
-                        Text(
-                            buildAnnotatedString {
-                                append(en)
-                                if (th.isNotEmpty()) withStyle(SpanStyle(color = text2, fontSize = 15.sp, fontWeight = FontWeight.Medium)) { append("  $th") }
-                            },
-                            color = text, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                        )
-                        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { Tags(detail) }
-                    }
-                }
-            } else if (detail.description.isNotEmpty()) {
-                item {
-                    Text(
-                        detail.description, color = text2, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
-                    )
-                }
-            }
-            item {
+            if (selecting || (downloadable && seriesDone.isNotEmpty())) item {
                 FlowRow(
                     Modifier.padding(start = if (inline) 18.dp else 20.dp, end = 20.dp, top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -318,21 +320,6 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
                         container = if (filterOn) accentSoft else surface2, content = if (filterOn) accent else text2,
                         border = if (filterOn) accent else line,
                         onClick = { onlyDl = !onlyDl },
-                    )
-                    AppChip(
-                        if (skip.introEnd > 0) "ข้าม OP ถึง ${fmtTime(skip.introEnd)}" else "ข้าม OP: ปิด",
-                        icon = Icons.Outlined.ContentCut, container = opSoft, content = op, border = null,
-                        onClick = { showSkip = true },
-                    )
-                    AppChip(
-                        if (skip.outroSkip > 0) "ED: ไปต่อ ${fmtTime(skip.outroSkip)} ก่อนจบ" else "ED: ปิด",
-                        icon = Icons.Outlined.ContentCut, container = edSoft, content = Color(0xFFC4B5FD), border = null,
-                        onClick = { showSkip = true },
-                    )
-                    AppChip(fmtSpeed(speed), icon = Icons.Outlined.Speed)
-                    if (downloadable) AppChip(
-                        "เลือกตอนโหลด", icon = Icons.Outlined.Download,
-                        onClick = { selecting = true; selected = emptySet() },
                     )
                     }
                 }
@@ -451,7 +438,7 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
                     repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            item { Spacer(Modifier.height(if (selecting) 200.dp else if (inline) 24.dp else 112.dp)) }
+            item { Spacer(Modifier.height(if (selecting) 200.dp else 24.dp)) }
         }
 
         if (selecting) {
@@ -469,16 +456,11 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
                 onOpenDownloads = onOpenDownloads,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
-        } else if (!inline && canPlay) {
-            AppButton(
-                resumeLabel, onClick = { playChecked(resumeEp) }, icon = Icons.Filled.PlayArrow,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(16.dp),
-            )
         }
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = if (selecting) 170.dp else if (!inline && canPlay) 84.dp else 16.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = if (selecting) 170.dp else 16.dp),
         ) { data ->
             Snackbar(
                 data, shape = RoundedCornerShape(10.dp), containerColor = surface3, contentColor = text,
@@ -535,120 +517,6 @@ private fun progressOf(pos: Double, dur: Double, done: Boolean): Float =
     if (done) 1f else if (dur > 0) (pos / dur).toFloat().coerceIn(0f, 1f) else 0f
 
 private fun fmtSpeed(v: Float): String = DecimalFormat("0.##", java.text.DecimalFormatSymbols(Locale.US)).format(v) + "×"
-
-@Composable
-private fun Tags(d: SeriesDetail) {
-    if (d.fairy) {
-        Tag("พากย์ไทย")
-        Tag("${d.episodes.size} ตอน")
-        Tag("จาก FairyAnime")
-        return
-    }
-    if (d.fourHd) {
-        Tag("พากย์ไทย")
-        if (d.seasons.isNotEmpty()) Tag("${d.seasons.size} ซีซั่น")
-        Tag("จาก 4hd.me")
-        return
-    }
-    if (d.youtube) {
-        Tag("พากย์ไทย")
-        Tag("${d.channel} · YouTube")
-        Tag("${d.seasons.size} ภาค")
-        return
-    }
-    if (d.dub) Tag("พากย์ไทย") else if (d.sub) Tag("ซับไทย")
-    Tag(if (d.finished) "จบแล้ว" else "ยังไม่จบ")
-    if (d.episodes.isNotEmpty()) Tag("${d.episodes.size} ตอน")
-}
-
-@Composable
-private fun BlurHeader(
-    d: SeriesDetail,
-    onBack: (() -> Unit)?,
-    hasRecord: Boolean,
-    onSkip: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Box(Modifier.fillMaxWidth().height(330.dp)) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(0.dp))) {
-            AsyncImage(
-                model = d.posterUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                alignment = BiasAlignment(0f, -0.6f),
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.2f; scaleY = 1.2f }.blur(18.dp),
-            )
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.1f), bg))))
-        }
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            if (onBack != null) {
-                RoundIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "กลับ", onBack, container = Color.Black.copy(alpha = 0.35f))
-            } else Spacer(Modifier.size(48.dp))
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                RoundIconButton(Icons.Outlined.MoreVert, "เมนู", { menu = true }, container = Color.Black.copy(alpha = 0.35f))
-                DropdownMenu(menu, { menu = false }, containerColor = surface3) {
-                    DropdownMenuItem(
-                        text = { Text("ตั้งเวลาข้าม OP/ED", color = text) },
-                        onClick = { menu = false; onSkip() },
-                    )
-                    if (hasRecord) DropdownMenuItem(
-                        text = { Text("ลบจากประวัติ", color = text) },
-                        onClick = { menu = false; onDelete() },
-                    )
-                }
-            }
-        }
-        Row(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            AsyncImage(
-                model = d.posterUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 118.dp, height = 177.dp)
-                    .shadow(16.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(surface2),
-            )
-            val (en, th) = splitTitle(d.title)
-            Column(Modifier.weight(1f)) {
-                Text(en, color = text, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (th.isNotEmpty()) Text(th, color = text2, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
-                else Spacer(Modifier.height(8.dp))
-                FlowRowTags(d)
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FlowRowTags(d: SeriesDetail) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { Tags(d) }
-}
-
-@Composable
-private fun InlineHeader(d: SeriesDetail, label: String, progress: Float, canPlay: Boolean, onPlay: () -> Unit) {
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(surface2)) {
-        AsyncImage(
-            model = d.posterUrl, contentDescription = null, contentScale = ContentScale.Crop,
-            alignment = BiasAlignment(0f, -0.4f), modifier = Modifier.fillMaxSize(),
-        )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.1f), Color.Black.copy(alpha = 0.75f)))))
-        if (canPlay) {
-            Box(
-                Modifier.align(Alignment.Center).size(64.dp).shadow(12.dp, CircleShape, ambientColor = accent, spotColor = accent)
-                    .clip(CircleShape).background(accent).clickable(onClick = onPlay),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.PlayArrow, "เล่น", Modifier.size(32.dp), tint = Color.White) }
-        }
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
-            Text(label, color = text2, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
-            AppProgressBar(progress)
-        }
-    }
-}
 
 @Composable
 private fun CompilationCard(

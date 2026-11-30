@@ -1,8 +1,6 @@
 package local.animeseven.ui.search
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,34 +11,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -48,69 +43,81 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import local.animeseven.container
+import local.animeseven.data.SeriesCard
+import local.animeseven.data.Thumbs
+import local.animeseven.sync.Record
+import local.animeseven.ui.components.FeedChip
 import local.animeseven.ui.components.InlineError
-import local.animeseven.ui.components.PosterCard
-import local.animeseven.ui.components.SectionHeader
-import local.animeseven.ui.components.SkeletonPosterCard
-import local.animeseven.ui.components.TopBar
+import local.animeseven.ui.components.SkeletonBox
+import local.animeseven.ui.components.VideoRow
+import local.animeseven.ui.components.cardSubtitle
+import local.animeseven.ui.home.FeedSource
+import local.animeseven.ui.home.feedSourceOf
+import local.animeseven.ui.home.historySeriesId
+import local.animeseven.ui.home.joinParts
+import local.animeseven.ui.home.latestEpBadge
+import local.animeseven.ui.home.sourceName
 import local.animeseven.ui.theme.accent
-import local.animeseven.ui.theme.surface2
+import local.animeseven.ui.theme.surface3
 import local.animeseven.ui.theme.text
 import local.animeseven.ui.theme.text2
 import local.animeseven.ui.theme.text3
 
 @Composable
-fun SearchScreen(onOpenSeries: (Int) -> Unit) {
+fun SearchScreen(onOpenSeries: (Int) -> Unit, onBack: () -> Unit = {}) {
     val c = LocalContext.current.container
     val vm: SearchViewModel = viewModel { SearchViewModel(c) }
     val state by vm.state.collectAsStateWithLifecycle()
     val idle by vm.idleCards.collectAsStateWithLifecycle()
+    val history by c.history.history.collectAsStateWithLifecycle()
+    val thumbs by c.epThumbs.urls.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
 
+    // history by series id: a series that was watched gets a red line and "ดูถึงตอน N"
+    val bySeries = remember(history) {
+        buildMap<Int, Pair<String, Record>> {
+            for ((slug, r) in history) if (!r.deleted) historySeriesId(slug, r.seriesUrl)?.let { putIfAbsent(it, slug to r) }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
-        TopBar("ค้นหา")
         Row(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).fillMaxWidth().height(52.dp)
-                .clip(RoundedCornerShape(26.dp)).background(surface2).padding(start = 16.dp, end = 6.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(start = 4.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), tint = text2)
-            Box(Modifier.weight(1f)) {
-                if (vm.query.isEmpty()) Text("ค้นหาเรื่องที่อยากดู", color = text3, fontSize = 15.sp)
-                BasicTextField(
-                    value = vm.query,
-                    onValueChange = { vm.query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = text, fontSize = 15.sp),
-                    cursorBrush = SolidColor(accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (vm.query.isNotEmpty()) {
-                IconButton({ vm.query = "" }, Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.Close, "ล้างคำค้น", Modifier.size(18.dp), tint = text2)
+            IconButton(onBack, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "กลับหน้าแรก", tint = text) }
+            Row(
+                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(surface3).padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    if (vm.query.isEmpty()) Text("ค้นหาเรื่องที่อยากดู", color = text3, fontSize = 14.sp)
+                    BasicTextField(
+                        value = vm.query,
+                        onValueChange = { vm.query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = text, fontSize = 14.sp),
+                        cursorBrush = SolidColor(accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (vm.query.isNotEmpty()) {
+                    IconButton({ vm.query = "" }, Modifier.size(48.dp)) {
+                        Icon(Icons.Outlined.Close, "ล้างคำค้น", Modifier.size(18.dp), tint = text2)
+                    }
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            SearchFilter.entries.forEach { f ->
-                val on = f == vm.filter
-                Box(Modifier.height(48.dp).clickable { vm.filter = f }, contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp))
-                            .background(if (on) text else surface2).padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(f.label, color = if (on) Color.Black else text2, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                    }
-                }
+            items(SearchFilter.entries.toList(), key = { it.name }) { f ->
+                FeedChip(f.label, selected = f == vm.filter, onClick = { vm.filter = f })
             }
         }
 
@@ -121,23 +128,17 @@ fun SearchScreen(onOpenSeries: (Int) -> Unit) {
             else -> emptyList()
         }.filter { vm.filter.accepts(it) }
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(104.dp),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             when {
                 s is SearchState.Loading || (s is SearchState.Idle && idle is IdleCards.Loading) ->
-                    items(6) { SkeletonPosterCard() }
-                s is SearchState.Failed -> item(span = { GridItemSpan(maxLineSpan) }) {
-                    InlineError(s.message, vm::retry)
+                    items(6, key = { "skeleton-$it" }) { SkeletonRow() }
+                s is SearchState.Failed -> item(key = "error") {
+                    InlineError(s.message, vm::retry, Modifier.padding(16.dp))
                 }
-                s is SearchState.Idle && idle is IdleCards.Failed -> item(span = { GridItemSpan(maxLineSpan) }) {
-                    InlineError((idle as IdleCards.Failed).message, vm::retryIdle)
+                s is SearchState.Idle && idle is IdleCards.Failed -> item(key = "error-idle") {
+                    InlineError((idle as IdleCards.Failed).message, vm::retryIdle, Modifier.padding(16.dp))
                 }
-                shown.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+                shown.isEmpty() -> item(key = "none") {
                     Text(
                         "ไม่เจอเรื่องนี้ ลองคำอื่น",
                         color = text2, fontSize = 14.sp, textAlign = TextAlign.Center,
@@ -145,10 +146,50 @@ fun SearchScreen(onOpenSeries: (Int) -> Unit) {
                     )
                 }
                 else -> {
-                    if (s is SearchState.Idle) item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("อัปเดตล่าสุดในเว็บ", Modifier.padding(horizontal = 0.dp)) }
-                    items(shown, key = { it.id }) { card -> PosterCard(card, onClick = { onOpenSeries(card.id) }) }
+                    item(key = "header") {
+                        if (s is SearchState.Idle) {
+                            Text("อัปเดตล่าสุดในเว็บ", color = text, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 8.dp))
+                        } else {
+                            Text("เจอ ${shown.size} เรื่อง", color = text3, fontSize = 12.sp, modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 8.dp))
+                        }
+                    }
+                    items(shown, key = { it.id }) { card ->
+                        SearchRow(card, bySeries[card.id], thumbs) { onOpenSeries(card.id) }
+                    }
                 }
             }
+        }
+    }
+}
+
+/** Result row: 16:9 picture (+ latest episode badge), name, "<source> · dub/sub · range"; watched series show a red line. */
+@Composable
+private fun SearchRow(card: SeriesCard, watched: Pair<String, Record>?, thumbs: Map<String, String>, onClick: () -> Unit) {
+    val rec = watched?.second
+    val progress = rec?.let { if (it.done) 1f else if (it.dur > 0) (it.pos / it.dur).toFloat().coerceIn(0f, 1f) else 0f } ?: 0f
+    val lang = if (card.dub) "พากย์ไทย" else if (card.sub) "ซับไทย" else ""
+    val src = feedSourceOf(card.id)
+    VideoRow(
+        thumb = Thumbs.spec(null, watched?.let { thumbs[Thumbs.key(it.first, it.second.ep)] }, card.posterUrl),
+        title = card.title,
+        subtitle = joinParts(
+            sourceName(src), lang,
+            if (rec != null) "ดูถึงตอน ${rec.ep}" else cardSubtitle(card).takeIf { it.isNotEmpty() },
+        ),
+        badge = latestEpBadge(card.episodeRangeText),
+        progress = progress,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun SkeletonRow() {
+    Row(Modifier.padding(start = 14.dp, end = 12.dp, top = 5.dp, bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SkeletonBox(Modifier.width(136.dp).height(76.5.dp), RoundedCornerShape(8.dp))
+        Column(Modifier.weight(1f).padding(top = 4.dp)) {
+            SkeletonBox(Modifier.fillMaxWidth(0.8f).height(12.dp))
+            SkeletonBox(Modifier.padding(top = 8.dp).fillMaxWidth(0.5f).height(10.dp))
         }
     }
 }

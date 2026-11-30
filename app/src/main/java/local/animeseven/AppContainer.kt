@@ -80,6 +80,9 @@ class AppContainer(val app: Application) {
     }
 }
 
+/** Start value of the always-full-screen switch: only an explicitly stored old "force landscape = on" carries over. */
+fun alwaysFullscreenDefault(hadOldSwitch: Boolean, oldValue: Boolean): Boolean = hadOldSwitch && oldValue
+
 /** Small device-local settings (not synced). */
 class AppPrefs(context: Context) {
     private val sp = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
@@ -96,6 +99,16 @@ class AppPrefs(context: Context) {
     private val _autoNext = MutableStateFlow(sp.getBoolean("autoNext", true))
     val autoNext: StateFlow<Boolean> = _autoNext.asStateFlow()
     fun setAutoNext(v: Boolean) { sp.edit().putBoolean("autoNext", v).apply(); _autoNext.value = v }
+
+    /**
+     * "เปิดหน้าดูแบบเต็มจอเสมอ": the player starts in forced landscape full screen (back leaves it), no portrait page.
+     * Default off; a phone that had turned the old "บังคับแนวนอนตอนเล่น" switch on keeps it on.
+     */
+    private val _alwaysFullscreen = MutableStateFlow(
+        sp.getBoolean("alwaysFullscreen", alwaysFullscreenDefault(sp.contains("forceLandscape"), sp.getBoolean("forceLandscape", false))),
+    )
+    val alwaysFullscreen: StateFlow<Boolean> = _alwaysFullscreen.asStateFlow()
+    fun setAlwaysFullscreen(v: Boolean) { sp.edit().putBoolean("alwaysFullscreen", v).apply(); _alwaysFullscreen.value = v }
 
     /** Takes effect on next app start (cache evictor is built once). */
     /** Automatic prefetch of the next episodes (Wi-Fi only). Off = [local.animeseven.download.PrefetchWorker] does nothing. */

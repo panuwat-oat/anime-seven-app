@@ -332,7 +332,7 @@ fun UpdateSettingsRow() {
     val lastTxt = if (last > 0) "เช็คล่าสุด ${hhmm(last)} · " else ""
     val shape = RoundedCornerShape(16.dp)
 
-    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(shape).background(surface).border(1.dp, line, shape)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {

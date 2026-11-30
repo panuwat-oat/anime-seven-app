@@ -20,6 +20,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.Speed
@@ -50,10 +53,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import local.animeseven.container
+import local.animeseven.download.Downloads
 import local.animeseven.download.EpState
+import local.animeseven.download.Prefetch
+import local.animeseven.download.PrefetchPlanner
 import local.animeseven.sync.SyncState
 import local.animeseven.ui.components.AppChip
-import local.animeseven.ui.components.TopBar
+import local.animeseven.ui.components.PageHeader
 import local.animeseven.ui.theme.accent
 import local.animeseven.ui.theme.accentSoft
 import local.animeseven.ui.theme.err
@@ -92,25 +98,29 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
     val connected = sync !is SyncState.Off
     val liveCount = history.values.count { !it.deleted }
 
-    Column(Modifier.fillMaxSize()) {
-        TopBar("ตั้งค่า")
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            GroupTitle("อัปเดตแอป")
-            Box(Modifier.padding(horizontal = 16.dp)) { UpdateSettingsRow() }
+    val autoPrefetch by c.prefs.prefetchAuto.collectAsStateWithLifecycle()
+    val metered by c.prefs.downloadMetered.collectAsStateWithLifecycle()
+    val alwaysFullscreen by c.prefs.alwaysFullscreen.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
 
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("ตั้งค่า")
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             GroupTitle("ซิงก์ประวัติข้ามเครื่อง")
             Group {
                 Cell(
                     icon = if (connected) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
-                    iconBg = if (connected) okSoft else surface3,
                     iconTint = if (connected) ok else text2,
-                    title = "GitHub Gist",
+                    title = when {
+                        !connected -> "ยังไม่เชื่อมซิงก์"
+                        else -> "เชื่อมแล้ว · $liveCount เรื่อง"
+                    },
                     subtitle = when (val s = sync) {
-                        is SyncState.Off -> "ยังไม่เชื่อม"
+                        is SyncState.Off -> "GitHub Gist · แตะเพื่อเชื่อม"
                         is SyncState.Syncing -> "กำลังซิงก์…"
                         is SyncState.Error -> "ซิงก์ไม่สำเร็จ"
                         is SyncState.Idle ->
-                            if (s.lastSyncMs > 0) "ซิงก์ล่าสุด ${hhmm(s.lastSyncMs)} · $liveCount เรื่อง" else "เชื่อมแล้ว · $liveCount เรื่อง"
+                            if (s.lastSyncMs > 0) "ซิงก์ล่าสุด ${hhmm(s.lastSyncMs)}" else "GitHub Gist"
                     },
                     onClick = { showConnect = true },
                     trailing = { Chevron() },
@@ -120,7 +130,6 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
                     title = "ซิงก์ตอนนี้",
                     subtitle = "ปกติดึงเองตอนเปิดแอป / จบตอน",
                     enabled = connected && sync !is SyncState.Syncing,
-                    last = true,
                     onClick = {
                         scope.launch {
                             try {
@@ -140,42 +149,50 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
                 Cell(
                     icon = Icons.Outlined.SkipNext,
                     title = "เล่นตอนถัดไปอัตโนมัติ",
-                    subtitle = "นับถอยหลัง 3 วิ ตอนถึง ED",
+                    subtitle = "นับถอยหลัง 10 วิ ตอนถึง ED",
                     trailing = { AppSwitch(autoNext) { c.prefs.setAutoNext(it) } },
                     onClick = { c.prefs.setAutoNext(!autoNext) },
                 )
                 Cell(
+                    icon = Icons.Outlined.ScreenRotation,
+                    title = "เปิดหน้าดูแบบเต็มจอเสมอ",
+                    subtitle = "ข้ามหน้าดูแนวตั้ง หมุนเป็นแนวนอนเลย",
+                    trailing = { AppSwitch(alwaysFullscreen) { c.prefs.setAlwaysFullscreen(it) } },
+                    onClick = { c.prefs.setAlwaysFullscreen(!alwaysFullscreen) },
+                )
+                Cell(
                     icon = Icons.Outlined.Speed,
                     title = "ความเร็วเริ่มต้น",
-                    subtitle = "จำค่าที่ใช้ล่าสุดเอง",
-                    last = true,
-                    trailing = { Text(fmtRate(rate), color = text2, fontSize = 13.5.sp) },
+                    subtitle = "จำค่าที่ใช้ล่าสุดเอง · ${fmtRate(rate)}",
                 )
             }
 
-            GroupTitle("พื้นที่เก็บวิดีโอ")
+            GroupTitle("โหลดเก็บ")
             Group {
                 Cell(
-                    icon = Icons.Outlined.CloudDone,
-                    title = "พื้นที่ที่ใช้",
-                    subtitle = "โหลดไว้แล้ว ${statuses.values.count { it.state == EpState.Done }} ตอน",
-                    onClick = onOpenDownloads,
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${fmtGb(used)} / $cacheGb GB", color = text2, fontSize = 13.5.sp)
-                            Chevron()
-                        }
-                    },
+                    icon = Icons.Outlined.Download,
+                    title = "โหลดล่วงหน้าอัตโนมัติ",
+                    subtitle = "ตอนถัดไป ${PrefetchPlanner.NEXT_COUNT} ตอน ของเรื่องที่ดูช่วงนี้",
+                    onClick = { c.prefs.setPrefetchAuto(!autoPrefetch); if (!autoPrefetch) Prefetch.runSoon(ctx) },
+                    trailing = { AppSwitch(autoPrefetch) { on -> c.prefs.setPrefetchAuto(on); if (on) Prefetch.runSoon(ctx) } },
                 )
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        IconBox(Icons.Outlined.Storage, surface3, text2)
-                        Column(Modifier.weight(1f)) {
-                            Text("จำกัดที่ $cacheGb GB", color = text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                            Text("มีผลเมื่อเปิดแอปใหม่", color = text3, fontSize = 12.5.sp)
-                        }
-                    }
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Cell(
+                    icon = Icons.Outlined.SignalCellularAlt,
+                    title = "โหลดผ่านเน็ตมือถือ",
+                    subtitle = "เฉพาะตอนที่เลือกเอง",
+                    onClick = { c.prefs.setDownloadMetered(!metered); Downloads.refreshSchedule(ctx) },
+                    trailing = { AppSwitch(metered) { on -> c.prefs.setDownloadMetered(on); Downloads.refreshSchedule(ctx) } },
+                )
+                Cell(
+                    icon = Icons.Outlined.Storage,
+                    title = "พื้นที่เก็บวิดีโอ",
+                    subtitle = "ใช้ ${fmtGb(used)} · จำกัดที่ $cacheGb GB · โหลดไว้แล้ว ${statuses.values.count { it.state == EpState.Done }} ตอน",
+                    onClick = onOpenDownloads,
+                    trailing = { Chevron() },
+                )
+                Column(Modifier.fillMaxWidth().padding(start = 50.dp, end = 14.dp, bottom = 10.dp)) {
+                    Text("เพดานพื้นที่ · มีผลเมื่อเปิดแอปใหม่", color = text3, fontSize = 12.sp)
+                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(10, 25, 50).forEach { gb ->
                             val on = gb == cacheGb
                             AppChip(
@@ -190,13 +207,15 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
                 }
             }
 
+            GroupTitle("อัปเดตแอป")
+            Box(Modifier.padding(horizontal = 14.dp)) { UpdateSettingsRow() }
+
             GroupTitle("ข้อมูล")
             Group {
                 Cell(
                     icon = Icons.Outlined.History,
                     title = "ล้างประวัติในเครื่องนี้",
                     subtitle = "ไม่ลบจาก gist",
-                    last = true,
                     onClick = { showClear = true },
                     trailing = { Chevron() },
                 )
@@ -234,27 +253,19 @@ private fun fmtGb(bytes: Long): String = DecimalFormat("0.0", DecimalFormatSymbo
 
 private fun fmtRate(v: Float): String = DecimalFormat("0.##", DecimalFormatSymbols(Locale.US)).format(v) + "×"
 
+/** Section label of a flat settings list (mockup `.seth`). */
 @Composable
 internal fun GroupTitle(title: String) {
     Text(
-        title, color = text3, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+        title, color = text3, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 4.dp),
     )
 }
 
+/** A run of flat rows: no card, no frame. */
 @Composable
 internal fun Group(content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp).fillMaxWidth().clip(shape).background(surface).border(1.dp, line, shape)) {
-        content()
-    }
-}
-
-@Composable
-internal fun IconBox(icon: ImageVector, bg: Color, tint: Color) {
-    Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(bg), contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(18.dp), tint = tint)
-    }
+    Column(Modifier.fillMaxWidth()) { content() }
 }
 
 @Composable
@@ -262,33 +273,31 @@ internal fun Chevron() {
     Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = text3)
 }
 
+/** Flat row (mockup `.set`): plain icon, title + one-line subtitle, optional trailing control; 56dp minimum. */
 @Composable
 internal fun Cell(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    iconBg: Color = surface3,
     iconTint: Color = text2,
     enabled: Boolean = true,
-    last: Boolean = false,
     onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        IconBox(icon, iconBg, iconTint)
+        Icon(icon, null, Modifier.size(22.dp), tint = if (enabled) iconTint else text3)
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (enabled) text else text3, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = text3, fontSize = 12.5.sp)
+            Text(title, color = if (enabled) text else text3, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = text3, fontSize = 12.sp)
         }
         trailing()
     }
-    if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(line))
 }
 
 @Composable
