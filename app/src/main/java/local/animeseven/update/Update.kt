@@ -440,8 +440,16 @@ fun UpdateToast() {
     val show by checker.toast.collectAsState()
     val info by checker.info.collectAsState()
     val v = info ?: return
-    if (!show) return
+    val reduced = local.animeseven.ui.theme.rememberReducedMotion()
+    val slidePx = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = show,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(250, easing = local.animeseven.ui.theme.Motion.Enter)) +
+                androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(250, easing = local.animeseven.ui.theme.Motion.Enter)) { if (reduced) 0 else slidePx },
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150, easing = local.animeseven.ui.theme.Motion.Exit)) +
+                androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(150, easing = local.animeseven.ui.theme.Motion.Exit)) { if (reduced) 0 else slidePx },
+        ) {
         Row(
             Modifier.padding(bottom = 96.dp).navigationBarsPadding().clip(RoundedCornerShape(50)).background(surface3)
                 .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -454,6 +462,7 @@ fun UpdateToast() {
                     .clickable { checker.showToast(false); checker.requestSheet(true) }
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             ) { Text("ดู", color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+        }
         }
     }
 }

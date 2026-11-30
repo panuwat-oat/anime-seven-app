@@ -6,6 +6,21 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import local.animeseven.ui.theme.Motion
+import local.animeseven.ui.theme.pressClickable
+import local.animeseven.ui.theme.pressScale
+import local.animeseven.ui.theme.rememberReducedMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,7 +117,7 @@ fun AppChip(
         }
     }
     if (onClick != null) {
-        Box(modifier.clickable(role = Role.Button, onClick = onClick).minimumInteractiveComponentSize()) { body() }
+        Box(modifier.pressClickable(onClick = onClick).minimumInteractiveComponentSize()) { body() }
     } else {
         Box(modifier) { body() }
     }
@@ -233,7 +248,19 @@ fun Poster(
 
 @Composable
 fun SkeletonBox(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(6.dp)) {
-    Box(modifier.clip(shape).background(surface2))
+    // light band sweeping left to right every 1.2 s (static when animations are off)
+    val reduced = rememberReducedMotion()
+    val sweep = if (reduced) null else rememberInfiniteTransition(label = "shimmer").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "shimmerX",
+    )
+    Box(
+        modifier.clip(shape).background(surface2).drawBehind {
+            val x = sweep?.value ?: return@drawBehind
+            val w = size.width
+            val start = -w + 2f * w * x
+            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, surface3, Color.Transparent), startX = start, endX = start + w))
+        },
+    )
 }
 
 @Composable
@@ -258,11 +285,13 @@ fun SeriesItemRow(
     onClick: () -> Unit,
     trailing: @Composable () -> Unit = {},
 ) {
+    val src = remember { MutableInteractionSource() }
     Row(
         modifier.fillMaxWidth()
+            .pressScale(src)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) surface2 else Color.Transparent)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = src, indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -280,7 +309,7 @@ fun SeriesItemRow(
 /** Grid card: 2:3 poster with พากย์/ซับ badge, 2-line title, subtitle (mockup `.card`). */
 @Composable
 fun PosterCard(card: SeriesCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
+    Column(modifier.pressClickable(role = null, shape = RoundedCornerShape(12.dp), onClick = onClick)) {
         Box {
             Poster(card.posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f), shape = RoundedCornerShape(12.dp))
             val badge = when {
@@ -351,16 +380,18 @@ fun InlineError(message: String, onRetry: () -> Unit, modifier: Modifier = Modif
 @Composable
 fun FeedChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(8.dp)
+    val bg by animateColorAsState(if (selected) text else surface3, tween(Motion.Fast), label = "chipBg")
+    val fg by animateColorAsState(if (selected) Color.Black else text, tween(Motion.Fast), label = "chipFg")
     Box(
-        modifier.clickable(role = Role.Button, onClick = onClick).minimumInteractiveComponentSize()
+        modifier.pressClickable(onClick = onClick).minimumInteractiveComponentSize()
             .semantics { this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.height(32.dp).clip(shape).background(if (selected) text else surface3).padding(horizontal = 12.dp),
+            Modifier.height(32.dp).clip(shape).background(bg).padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, color = if (selected) Color.Black else text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -415,8 +446,8 @@ fun VideoCard(
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .semantics { contentDescription = "$playLabel: $title" }
-                .combinedClickable(
-                    role = Role.Button, onClickLabel = playLabel, onClick = onPlay,
+                .pressClickable(
+                    onClickLabel = playLabel, onClick = onPlay,
                     onLongClickLabel = "เมนู", onLongClick = onMenu,
                 ),
         ) {
@@ -451,9 +482,9 @@ fun VideoCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                    .combinedClickable(
-                        role = Role.Button, onClickLabel = "เปิดหน้าเรื่อง", onClick = onOpenSeries,
+                Modifier.weight(1f)
+                    .pressClickable(
+                        shape = RoundedCornerShape(8.dp), onClickLabel = "เปิดหน้าเรื่อง", onClick = onOpenSeries,
                         onLongClickLabel = "เมนู", onLongClick = onMenu,
                     ),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -507,10 +538,11 @@ fun VideoRow(
     extra: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
 ) {
+    val src = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+        modifier.fillMaxWidth().then(if (onClick != null) Modifier.pressScale(src) else Modifier).clip(RoundedCornerShape(10.dp))
             .background(if (selected) surface3 else Color.Transparent)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = src, indication = LocalIndication.current, role = Role.Button, onClick = onClick) else Modifier)
             .padding(start = 14.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

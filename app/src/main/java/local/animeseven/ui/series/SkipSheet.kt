@@ -99,24 +99,6 @@ fun SkipSheet(slug: String, durationSec: Double, onDismiss: () -> Unit) {
                 onMinus = { outro = (outro - STEP).coerceAtLeast(0) },
                 onPlus = { outro = (outro + STEP).coerceAtMost(MAX_SKIP) },
             )
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).background(surface3)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(Icons.Outlined.Info, null, tint = text3)
-                Text(
-                    buildAnnotatedString {
-                        append("ตั้งง่ายกว่า: ตอนดูอยู่ กดปุ่ม ")
-                        withStyle(SpanStyle(color = androidx.compose.ui.graphics.Color(0xFFFCD34D), fontWeight = FontWeight.SemiBold)) { append("OP จบ") }
-                        append(" / ")
-                        withStyle(SpanStyle(color = androidx.compose.ui.graphics.Color(0xFFC4B5FD), fontWeight = FontWeight.SemiBold)) { append("ED เริ่ม") }
-                        append(" บนตัวเล่นตรงจังหวะนั้นพอดี")
-                    },
-                    color = text2, fontSize = 12.5.sp,
-                )
-            }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppButton(
                     "ไม่ข้ามเลย",

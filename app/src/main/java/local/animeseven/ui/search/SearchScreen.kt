@@ -155,7 +155,7 @@ fun SearchScreen(onOpenSeries: (Int) -> Unit, onBack: () -> Unit = {}) {
                         }
                     }
                     items(shown, key = { it.id }) { card ->
-                        SearchRow(card, bySeries[card.id], thumbs) { onOpenSeries(card.id) }
+                        SearchRow(card, bySeries[card.id], thumbs, Modifier.animateItem()) { onOpenSeries(card.id) }
                     }
                 }
             }
@@ -165,12 +165,13 @@ fun SearchScreen(onOpenSeries: (Int) -> Unit, onBack: () -> Unit = {}) {
 
 /** Result row: 16:9 picture (+ latest episode badge), name, "<source> · dub/sub · range"; watched series show a red line. */
 @Composable
-private fun SearchRow(card: SeriesCard, watched: Pair<String, Record>?, thumbs: Map<String, String>, onClick: () -> Unit) {
+private fun SearchRow(card: SeriesCard, watched: Pair<String, Record>?, thumbs: Map<String, String>, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val rec = watched?.second
     val progress = rec?.let { if (it.done) 1f else if (it.dur > 0) (it.pos / it.dur).toFloat().coerceIn(0f, 1f) else 0f } ?: 0f
     val lang = if (card.dub) "พากย์ไทย" else if (card.sub) "ซับไทย" else ""
     val src = feedSourceOf(card.id)
     VideoRow(
+        modifier = modifier,
         thumb = Thumbs.spec(null, watched?.let { thumbs[Thumbs.key(it.first, it.second.ep)] }, card.posterUrl),
         title = card.title,
         subtitle = joinParts(

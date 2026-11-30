@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.util.UnstableApi
 import local.animeseven.MainActivity
+import local.animeseven.R
 import local.animeseven.container
 import local.animeseven.ui.theme.AnimeSevenTheme
 
@@ -64,6 +65,13 @@ class PlayerActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // watch page slides up from the bottom (300 ms) and back down (250 ms)
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.slide_up_in, R.anim.hold)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.hold, R.anim.slide_down_out)
+        } else if (savedInstanceState == null) {
+            @Suppress("DEPRECATION") overridePendingTransition(R.anim.slide_up_in, R.anim.hold)
+        }
         fullscreenForced = savedInstanceState?.getBoolean(STATE_FULLSCREEN) == true
         forcedByPref = savedInstanceState?.getBoolean(STATE_BY_PREF) == true
         if (savedInstanceState == null && !isInMultiWindowMode && container.prefs.alwaysFullscreen.value) {
@@ -99,6 +107,11 @@ class PlayerActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun finish() {
+        super.finish()
+        if (Build.VERSION.SDK_INT < 34) @Suppress("DEPRECATION") overridePendingTransition(R.anim.hold, R.anim.slide_down_out)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

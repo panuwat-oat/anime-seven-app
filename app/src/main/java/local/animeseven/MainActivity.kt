@@ -8,6 +8,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
+import local.animeseven.ui.theme.Motion
+import local.animeseven.ui.theme.rememberReducedMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -128,7 +138,7 @@ class MainActivity : ComponentActivity() {
         SingletonImageLoader.setSafe { ctx ->
             ImageLoader.Builder(ctx)
                 .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
-                .crossfade(true)
+                .crossfade(local.animeseven.ui.theme.Motion.Crossfade)
                 .build()
         }
 
@@ -182,19 +192,58 @@ private fun AppRoot(pendingSeries: Int?, onPendingConsumed: () -> Unit) {
     val container = LocalContext.current.container
     val downloading by remember { container.prefetchStatus.statuses.map { m -> m.values.any { it.state == EpState.Downloading } }.distinctUntilChanged() }
         .collectAsState(false)
+    // Which tab is highlighted: the current one; on a series page keep the last tab.
+    var lastTab by remember { mutableStateOf("home") }
+    if (route != null && tabs.any { it.route == route }) lastTab = route
+
+    // Motion: pages push in from the right (series), the watch page is its own Activity; tabs crossfade.
+    val reduced = rememberReducedMotion()
+    val enterSpec = tween<Float>(Motion.Medium, easing = Motion.Enter)
+    val exitSpec = tween<Float>(Motion.Fast, easing = Motion.Exit)
+    val slideEnter = tween<IntOffset>(Motion.Medium, easing = Motion.Enter)
+    val slideExit = tween<IntOffset>(Motion.Medium, easing = Motion.Exit)
+    val fadeMs = tween<Float>(Motion.Fast, easing = Motion.Enter)
+
     val tabIcon: @Composable (Tab) -> Unit = { t ->
-        BadgedBox(badge = { if ((t.route == "settings" && updateDot) || (t.route == DOWNLOADS_ROUTE && downloading)) Badge() }) {
+        // selected icon pops 0.8 -> 1.12 -> 1 (250 ms) when it becomes the selected tab
+        val sel = lastTab == t.route
+        val pop = remember { Animatable(1f) }
+        var initial by remember { mutableStateOf(true) }
+        LaunchedEffect(sel) {
+            if (initial) { initial = false; return@LaunchedEffect }
+            if (sel && !reduced) {
+                pop.snapTo(0.8f)
+                pop.animateTo(1.12f, tween(150, easing = Motion.Enter))
+                pop.animateTo(1f, tween(100, easing = Motion.Enter))
+            } else pop.snapTo(1f)
+        }
+        BadgedBox(modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }, badge = { if ((t.route == "settings" && updateDot) || (t.route == DOWNLOADS_ROUTE && downloading)) Badge() }) {
             Icon(t.icon, contentDescription = t.label + if (t.route == DOWNLOADS_ROUTE && downloading) " (กำลังโหลด)" else "")
         }
     }
 
-    // Which tab is highlighted: the current one; on a series page keep the last tab.
-    var lastTab by remember { mutableStateOf("home") }
-    if (route != null && tabs.any { it.route == route }) lastTab = route
     val onSeries = route == SERIES_ROUTE
 
     val content: @Composable () -> Unit = {
-        NavHost(nav, startDestination = "home", modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            nav, startDestination = "home", modifier = Modifier.fillMaxSize(),
+            enterTransition = {
+                if (targetState.destination.route == SERIES_ROUTE && !reduced) slideInHorizontally(slideEnter) { it } + fadeIn(fadeMs)
+                else fadeIn(fadeMs)
+            },
+            exitTransition = {
+                if (targetState.destination.route == SERIES_ROUTE && !reduced) slideOutHorizontally(slideExit) { -it / 5 } + fadeOut(enterSpec, targetAlpha = 0.4f)
+                else fadeOut(fadeMs)
+            },
+            popEnterTransition = {
+                if (initialState.destination.route == SERIES_ROUTE && !reduced) slideInHorizontally(slideEnter) { -it / 5 } + fadeIn(enterSpec, initialAlpha = 0.4f)
+                else fadeIn(fadeMs)
+            },
+            popExitTransition = {
+                if (initialState.destination.route == SERIES_ROUTE && !reduced) slideOutHorizontally(slideExit) { it } + fadeOut(exitSpec)
+                else fadeOut(fadeMs)
+            },
+        ) {
             composable("home") {
                 HomeScreen(
                     wide = wide,

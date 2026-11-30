@@ -2,7 +2,29 @@ package local.animeseven.player.ui
 
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.launch
+import local.animeseven.ui.theme.Motion
+import local.animeseven.ui.theme.rememberReducedMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -108,14 +130,12 @@ import local.animeseven.ui.theme.accent
 import kotlin.math.abs
 import local.animeseven.ui.theme.accentSoft
 import local.animeseven.ui.theme.ed
-import local.animeseven.ui.theme.edSoft
 import local.animeseven.ui.theme.err
 import local.animeseven.ui.theme.errSoft
 import local.animeseven.ui.theme.line
 import local.animeseven.ui.theme.lineStrong
 import local.animeseven.ui.theme.ok
 import local.animeseven.ui.theme.op
-import local.animeseven.ui.theme.opSoft
 import local.animeseven.ui.theme.surface2
 import local.animeseven.ui.theme.surface3
 import local.animeseven.ui.theme.text
@@ -151,6 +171,8 @@ fun PlayerScreen(
     var touch by remember { mutableIntStateOf(0) }
     var showEpisodes by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf<Flash?>(null) }
+    val reduced = rememberReducedMotion()
+    val slidePx = with(LocalDensity.current) { 24.dp.roundToPx() }
     var rateMenu by remember { mutableStateOf(false) }
     var audioMenu by remember { mutableStateOf(false) }
     var qualityMenu by remember { mutableStateOf(false) }
@@ -158,19 +180,29 @@ fun PlayerScreen(
     // locked: back only reveals the unlock button instead of leaving the player
     BackHandler(enabled = locked) { overlay = true; touch++ }
 
-    // auto-hide 3 s after the last touch while playing; stay visible while paused
+    // auto-hide 2 s after the last touch while playing; stay visible while paused
     LaunchedEffect(overlay, ui.playing, touch, locked, rateMenu, audioMenu, qualityMenu) {
         if (overlay && ui.playing && !rateMenu && !audioMenu && !qualityMenu) {
-            delay(3000)
+            delay(2000)
             overlay = false
         }
     }
-    LaunchedEffect(flash) {
+    // a different episode (picked, next / previous, auto-next): the controls get out of the way at once
+    var lastEp by remember { mutableIntStateOf(ui.ep) }
+    LaunchedEffect(ui.ep) {
+        if (ui.ep != lastEp) {
+            if (lastEp != 0) overlay = false
+            lastEp = ui.ep
+        }
+    }
+    // double-tap seek feedback stays up 650 ms after the last tap
+    LaunchedEffect(flash?.id) {
         if (flash != null) {
             delay(650)
             flash = null
         }
     }
+    val hideControls = { overlay = false }
 
     val video: @Composable BoxScope.() -> Unit = {
         val yt = vm.player as? YouTubePlayer
@@ -214,8 +246,8 @@ fun PlayerScreen(
                                 if (locked) return@detectTapGestures
                                 val third = o.x / size.width
                                 when {
-                                    third < 1f / 3f -> { vm.seekBy(-10.0); flash = Flash(false, System.nanoTime()) }
-                                    third > 2f / 3f -> { vm.seekBy(10.0); flash = Flash(true, System.nanoTime()) }
+                                    third < 1f / 3f -> { vm.seekBy(-10.0); flash = nextFlash(flash, false) }
+                                    third > 2f / 3f -> { vm.seekBy(10.0); flash = nextFlash(flash, true) }
                                     else -> vm.togglePlay()
                                 }
                             },
@@ -230,7 +262,7 @@ fun PlayerScreen(
                     )
                 }
 
-                flash?.let { SeekFlash(it) }
+                flash?.let { SeekFlash(it, reduced) }
 
                 // thin progress line when overlay hidden
                 if (!watch && (panel || !(overlay && !locked))) {
@@ -246,8 +278,8 @@ fun PlayerScreen(
 
                 AnimatedVisibility(
                     visible = overlay && !locked && !panel && !watch,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
+                    enter = fadeIn(tween(200, easing = Motion.Enter)),
+                    exit = fadeOut(tween(Motion.Fast, easing = Motion.Exit)),
                 ) {
                     Controls(
                         ui = ui, vm = vm, onBack = onBack,
@@ -261,6 +293,7 @@ fun PlayerScreen(
                         qualityMenu = qualityMenu,
                         onQualityMenu = { qualityMenu = it },
                         onTouch = { touch++ },
+                        onHide = hideControls,
                     )
                 }
 
@@ -271,6 +304,7 @@ fun PlayerScreen(
                         rateMenu = rateMenu, onRateMenu = { rateMenu = it },
                         qualityMenu = qualityMenu, onQualityMenu = { qualityMenu = it },
                         onTouch = { touch++ },
+                        onHide = hideControls,
                     )
                 }
 
@@ -278,7 +312,7 @@ fun PlayerScreen(
                     AnimatedVisibility(
                         visible = overlay,
                         modifier = Modifier.align(Alignment.CenterStart),
-                        enter = fadeIn(), exit = fadeOut(),
+                        enter = fadeIn(tween(200, easing = Motion.Enter)), exit = fadeOut(tween(Motion.Fast, easing = Motion.Exit)),
                     ) {
                         Box(
                             Modifier.padding(safeInsets(start = 16.dp)).size(56.dp).clip(CircleShape)
@@ -289,15 +323,43 @@ fun PlayerScreen(
                     }
                 }
 
-                ui.pill?.let { p ->
-                    SkipPill(p, Modifier.align(Alignment.TopCenter), onAction = { vm.onPillAction(p) }, compact = watch)
+                // slide in from the right + fade 250 ms; the last message stays drawn while it fades out
+                var shownPill by remember { mutableStateOf<Pill?>(null) }
+                ui.pill?.let { shownPill = it }
+                AnimatedVisibility(
+                    visible = ui.pill != null,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    enter = fadeIn(tween(Motion.Medium, easing = Motion.Enter)) +
+                        slideInHorizontally(tween(Motion.Medium, easing = Motion.Enter)) { if (reduced) 0 else slidePx },
+                    exit = fadeOut(tween(Motion.Fast, easing = Motion.Exit)),
+                ) {
+                    shownPill?.let { p ->
+                        SkipPill(
+                            p, Modifier,
+                            onAction = {
+                                if (p.action == PillAction.SkipIntro) overlay = false
+                                vm.onPillAction(p)
+                            },
+                            compact = watch,
+                        )
+                    }
                 }
 
-                ui.upNext?.let { u ->
-                    UpNextCard(
-                        u, Modifier.align(Alignment.BottomEnd),
-                        onCredits = vm::cancelUpNext, onPlayNow = vm::playUpNextNow, compact = watch,
-                    )
+                var shownUpNext by remember { mutableStateOf<UpNext?>(null) }
+                ui.upNext?.let { shownUpNext = it }
+                AnimatedVisibility(
+                    visible = ui.upNext != null,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                    enter = fadeIn(tween(Motion.Medium, easing = Motion.Enter)) +
+                        slideInHorizontally(tween(Motion.Medium, easing = Motion.Enter)) { if (reduced) 0 else slidePx },
+                    exit = fadeOut(tween(Motion.Fast, easing = Motion.Exit)),
+                ) {
+                    shownUpNext?.let { u ->
+                        UpNextCard(
+                            u, Modifier,
+                            onCredits = vm::cancelUpNext, onPlayNow = vm::playUpNextNow, compact = watch,
+                        )
+                    }
                 }
 
                 if (showEpisodes && !panel && !watch) {
@@ -378,7 +440,28 @@ private fun AdOverlay(onBack: () -> Unit) {
     }
 }
 
-private data class Flash(val forward: Boolean, val id: Long)
+/** Double-tap seek feedback: [seconds] = what the repeated taps add up to (10, 20, 30...), [id] changes on every tap. */
+private data class Flash(val forward: Boolean, val seconds: Int, val id: Long)
+
+private fun nextFlash(prev: Flash?, forward: Boolean) =
+    Flash(forward, if (prev != null && prev.forward == forward) prev.seconds + 10 else 10, System.nanoTime())
+
+/** Rounded only on the inner side (half ellipse), like YouTube's double-tap highlight. */
+private fun sideShape(forward: Boolean) = GenericShape { size, _ ->
+    val w = size.width
+    val h = size.height
+    val bounds = Rect(0f, 0f, w, h)
+    if (forward) {
+        // flat on the right edge of the screen, curved on the left
+        moveTo(w, 0f); lineTo(w / 2, 0f)
+        arcTo(bounds, 270f, -90f, false); arcTo(bounds, 180f, -90f, false)
+        lineTo(w, h); close()
+    } else {
+        moveTo(0f, 0f); lineTo(w / 2, 0f)
+        arcTo(bounds, 270f, 90f, false); arcTo(bounds, 0f, 90f, false)
+        lineTo(0f, h); close()
+    }
+}
 
 @Composable
 private fun Controls(
@@ -395,6 +478,7 @@ private fun Controls(
     qualityMenu: Boolean,
     onQualityMenu: (Boolean) -> Unit,
     onTouch: () -> Unit,
+    onHide: () -> Unit,
 ) {
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -444,13 +528,15 @@ private fun Controls(
             Box(
                 Modifier.size(if (compact) 60.dp else 72.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
                     .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
-                    .clickable { vm.togglePlay(); onTouch() },
+                    .clickable {
+                        val resuming = !ui.playing
+                        vm.togglePlay()
+                        // resuming from pause: controls leave at once; pausing keeps them up
+                        if (resuming) onHide() else onTouch()
+                    },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    if (ui.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (ui.playing) "หยุด" else "เล่น", tint = Color.White, modifier = Modifier.size(40.dp),
-                )
+                PlayPauseIcon(ui.playing, 40.dp)
             }
             if (!compact) IconBtn(Icons.Rounded.Forward10, "ข้าม 10 วิ", size = side, onClick = { vm.seekBy(10.0); onTouch() })
             IconBtn(Icons.Rounded.SkipNext, "ตอนถัดไป", size = side, enabled = ui.nextEp != null,
@@ -479,12 +565,7 @@ private fun Controls(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Pillbtn("OP จบ", Icons.Rounded.ContentCut, bg = opSoft, fg = op, border = op.copy(alpha = 0.4f),
-                    onClick = { vm.markOpEnd(); onTouch() })
-                Pillbtn("ED เริ่ม", Icons.Rounded.ContentCut, bg = edSoft, fg = ed, border = ed.copy(alpha = 0.4f),
-                    onClick = { vm.markEdStart(); onTouch() })
                 Spacer(Modifier.weight(1f))
-                Pillbtn("+85 วิ", null, onClick = { vm.seekBy(85.0); onTouch() })
                 Pillbtn("ตอนถัดไป", Icons.Rounded.SkipNext, enabled = ui.nextEp != null, onClick = { vm.next() })
             }
         }
@@ -611,8 +692,7 @@ private fun ControlsPanel(
                             Modifier.size(52.dp).clip(CircleShape).background(accent).clickable { vm.togglePlay() },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(if (ui.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                if (ui.playing) "หยุด" else "เล่น", tint = Color.White, modifier = Modifier.size(30.dp))
+                            PlayPauseIcon(ui.playing, 30.dp)
                         }
                         IconBtn(Icons.Rounded.Forward10, "ข้าม 10 วิ", onClick = { vm.seekBy(10.0) })
                         IconBtn(Icons.Rounded.SkipNext, "ตอนถัดไป", enabled = ui.nextEp != null, onClick = { vm.next() })
@@ -620,14 +700,6 @@ private fun ControlsPanel(
                 }
             }
             if (roomy) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pillbtn("OP จบ", Icons.Rounded.ContentCut, bg = opSoft, fg = op, border = op.copy(alpha = 0.4f), onClick = { vm.markOpEnd() })
-                        Pillbtn("ED เริ่ม", Icons.Rounded.ContentCut, bg = edSoft, fg = ed, border = ed.copy(alpha = 0.4f), onClick = { vm.markEdStart() })
-                        Spacer(Modifier.weight(1f))
-                        Pillbtn("+85 วิ", null, onClick = { vm.seekBy(85.0) })
-                    }
-                }
                 ui.nextEp?.let { n ->
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Row(
@@ -727,6 +799,10 @@ private fun SeekBar(
     val curOnDrag by rememberUpdatedState(onDrag)
     val curOnSeek by rememberUpdatedState(onSeek)
     var lastFrac by remember { mutableStateOf(0f) }
+    // while dragging: rail 3 -> 5dp and a 16dp thumb grows in (150 ms)
+    val dragging = dragFrac != null
+    val railDp = animateDpAsState(if (dragging) 5.dp else 3.dp, tween(Motion.Fast, easing = Motion.Enter), label = "rail")
+    val thumbDp = animateDpAsState(if (dragging) 16.dp else 0.dp, tween(Motion.Fast, easing = Motion.Enter), label = "thumb")
 
     Box(
         Modifier.fillMaxWidth().height(48.dp)
@@ -757,7 +833,7 @@ private fun SeekBar(
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
             val w = size.width - 2 * padPx
             val cy = size.height / 2f - 4.dp.toPx()
-            val railH = 4.dp.toPx()
+            val railH = railDp.value.toPx()
             val r = railH / 2
             fun x(f: Float) = padPx + w * f
             // rail
@@ -778,9 +854,8 @@ private fun SeekBar(
                 drawRoundRect(ed, Offset(x(it.start), segY), Size(w * (it.end - it.start), segH), androidx.compose.ui.geometry.CornerRadius(segH / 2))
             }
             // thumb
-            val tr = (if (dragFrac != null) 9.dp else 7.dp).toPx()
-            drawCircle(Color.White, tr, Offset(x(pf), cy))
-            drawCircle(accent, tr - 3.dp.toPx(), Offset(x(pf), cy))
+            val tr = thumbDp.value.toPx() / 2f
+            if (tr > 0.5f) drawCircle(accent, tr, Offset(x(pf), cy))
         }
     }
 }
@@ -788,24 +863,83 @@ private fun SeekBar(
 // ------------------------------------------------------------------ pills / flash / up-next
 
 @Composable
-private fun BoxScope.SeekFlash(f: Flash) {
+private fun BoxScope.SeekFlash(f: Flash, reduced: Boolean) {
+    val bg = remember { Animatable(0f) }
+    val arrows = remember { List(3) { Animatable(0.25f) } }
+    LaunchedEffect(f.id) {
+        // highlight fades in fast, holds, fades out (650 ms in all); chevrons light up one after another, 90 ms apart
+        arrows.forEachIndexed { i, a ->
+            launch {
+                if (!reduced) kotlinx.coroutines.delay(i * 90L)
+                a.animateTo(1f, tween(100, easing = LinearEasing))
+                a.animateTo(0.25f, tween(250, easing = LinearEasing))
+            }
+        }
+        bg.animateTo(1f, tween(100, easing = Motion.Enter))
+        delay(350)
+        bg.animateTo(0f, tween(200, easing = Motion.Exit))
+    }
     Box(
         Modifier.align(if (f.forward) Alignment.CenterEnd else Alignment.CenterStart)
-            .padding(horizontal = 56.dp).size(88.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)),
+            .fillMaxHeight().fillMaxWidth(0.46f)
+            .graphicsLayer { alpha = bg.value }
+            .clip(sideShape(f.forward)).background(Color.White.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(if (f.forward) Icons.Rounded.Forward10 else Icons.Rounded.Replay10, null, tint = Color.White, modifier = Modifier.size(30.dp))
-            Text(if (f.forward) "+10 วิ" else "−10 วิ", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row {
+                repeat(3) { i ->
+                    val k = if (f.forward) i else 2 - i
+                    Icon(
+                        if (f.forward) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft, null, tint = Color.White,
+                        modifier = Modifier.size(20.dp).graphicsLayer { alpha = arrows[k].value },
+                    )
+                }
+            }
+            Text("${f.seconds} วินาที", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
+    }
+}
+
+/** Centre play / pause icon: the old one shrinks, turns and fades out while the new one grows in (150 ms). */
+@Composable
+internal fun PlayPauseIcon(playing: Boolean, size: androidx.compose.ui.unit.Dp) {
+    AnimatedContent(
+        targetState = playing,
+        transitionSpec = {
+            (fadeIn(tween(Motion.Fast, easing = Motion.Enter)) + scaleIn(tween(Motion.Fast, easing = Motion.Enter), initialScale = 0.5f)) togetherWith
+                (fadeOut(tween(Motion.Fast, easing = Motion.Exit)) + scaleOut(tween(Motion.Fast, easing = Motion.Exit), targetScale = 0.5f))
+        },
+        label = "playPause",
+    ) { isPlaying ->
+        val turn by transition.animateFloat(transitionSpec = { tween(Motion.Fast, easing = Motion.Enter) }, label = "turn") { st ->
+            when (st) {
+                EnterExitState.PreEnter -> -90f
+                EnterExitState.Visible -> 0f
+                EnterExitState.PostExit -> 90f
+            }
+        }
+        Icon(
+            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            if (isPlaying) "หยุด" else "เล่น", tint = Color.White,
+            modifier = Modifier.size(size).graphicsLayer { rotationZ = turn },
+        )
     }
 }
 
 @Composable
 private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit, compact: Boolean = false) {
+    // the skip-OP countdown fills the pill left to right over its 5 s (linear), instead of only the number dropping
+    val fill = remember(p.id) { Animatable(0f) }
+    val counting = p.action == PillAction.KeepIntro
+    LaunchedEffect(p.id, counting) {
+        if (counting) fill.animateTo(1f, tween(PlayerViewModel.INTRO_COUNTDOWN_S * 1000, easing = LinearEasing))
+    }
     Row(
         modifier.padding(safeInsets(top = if (compact) 6.dp else 14.dp)).clip(RoundedCornerShape(28.dp))
-            .background(Color(0xE60C0C0D)).border(1.dp, lineStrong, RoundedCornerShape(28.dp))
+            .background(Color(0xE60C0C0D))
+            .drawBehind { if (counting) drawRect(Color.White.copy(alpha = 0.16f), size = Size(size.width * fill.value, size.height)) }
+            .border(1.dp, lineStrong, RoundedCornerShape(28.dp))
             .padding(start = 16.dp, end = if (p.action != null) 6.dp else 16.dp)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -851,17 +985,19 @@ private fun UpNextCard(u: UpNext, modifier: Modifier, onCredits: () -> Unit, onP
             if (!compact) Text("ข้าม ED + ตัวอย่างตอนหน้า", color = text3, fontSize = 12.sp)
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BtnLabel(if (manual) "ดูต่อ" else "ดูเครดิต", null, filled = false, onClick = onCredits)
-                BtnLabel(if (manual) "ตอนถัดไป" else "เล่นเลย", Icons.Rounded.PlayArrow, filled = true, onClick = onPlayNow)
+                BtnLabel(if (manual) "ตอนถัดไป" else "เล่นเลย", Icons.Rounded.PlayArrow, filled = true, fill = if (manual) null else u.progress, onClick = onPlayNow)
             }
         }
     }
 }
 
 @Composable
-private fun BtnLabel(label: String, icon: ImageVector?, filled: Boolean, onClick: () -> Unit) {
+private fun BtnLabel(label: String, icon: ImageVector?, filled: Boolean, fill: Float? = null, onClick: () -> Unit) {
     Row(
         Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
             .background(if (filled) accent else surface3)
+            // countdown: a light band fills the button left to right over the 10 s
+            .drawBehind { if (fill != null) drawRect(Color.White.copy(alpha = 0.28f), size = Size(size.width * fill.coerceIn(0f, 1f), size.height)) }
             .border(1.dp, if (filled) accent else lineStrong, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,

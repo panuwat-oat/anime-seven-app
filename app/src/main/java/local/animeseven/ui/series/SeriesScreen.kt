@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import local.animeseven.ui.theme.pressScale
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -361,7 +362,7 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
             if (yt && detail.seasons[tabIdx].compilation) {
                 item {
                     Text(
-                        "ภาคนี้ ${detail.channel} ลงเป็นคลิปเดียวยาว — แอปจำนาทีที่ดูไว้ให้ แต่ไม่มีตารางตอน / ไม่ข้าม OP เอง ใช้ปุ่ม +85 วิ แทน",
+                        "ภาคนี้ ${detail.channel} ลงเป็นคลิปเดียวยาว — แอปจำนาทีที่ดูไว้ให้ แต่ไม่มีตารางตอน / ไม่ข้าม OP เอง",
                         color = text3, fontSize = 12.5.sp, lineHeight = 18.sp,
                         modifier = Modifier.padding(horizontal = if (inline) 18.dp else 20.dp, vertical = 6.dp).fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp)).border(1.dp, text3.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
@@ -529,10 +530,11 @@ private fun CompilationCard(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(
-        modifier.fillMaxWidth().clip(shape).background(if (current) accentSoft else surface2)
+        modifier.fillMaxWidth().pressScale(src).clip(shape).background(if (current) accentSoft else surface2)
             .then(if (current) Modifier.border(1.dp, accent, shape) else Modifier)
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick),
     ) {
         AsyncImage(
             model = "https://i.ytimg.com/vi/${YouTubePlayer.videoIdOf(e.url).orEmpty()}/hqdefault.jpg",
@@ -574,10 +576,11 @@ private fun EpisodeCell(
         else -> surface2
     }
     val dim = selecting && DownloadSelection.disabled(download)
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
-        modifier.height(48.dp).alpha(if (dim) 0.45f else 1f).clip(shape).background(bgc)
+        modifier.height(48.dp).alpha(if (dim) 0.45f else 1f).pressScale(src).clip(shape).background(bgc)
             .then(if (current || selected) Modifier.border(1.dp, accent, shape) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .combinedClickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(

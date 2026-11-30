@@ -2,6 +2,12 @@ package local.animeseven.ui.home
 
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.itemsIndexed
+import local.animeseven.ui.theme.Motion
+import local.animeseven.ui.theme.enterRise
+import local.animeseven.ui.theme.pressClickable
+import local.animeseven.ui.theme.rememberReducedMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -167,6 +173,8 @@ fun HomeScreen(
     val onSkip: (Entry) -> Unit = { skipTarget = it }
     val onDelete: (Entry) -> Unit = { c.history.delete(it.slug) }
 
+    val reduced = rememberReducedMotion()
+    val toastPx = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     Box(Modifier.fillMaxSize()) {
         if (wide && entries.isNotEmpty()) {
             val selected = entries.firstOrNull { it.slug == selectedSlug } ?: entries.first()
@@ -214,6 +222,7 @@ fun HomeScreen(
             val entryBySlug = remember(entries) { entries.associateBy { it.slug } }
             val now = remember(entries) { System.currentTimeMillis() }
             val listState = rememberLazyListState()
+            val seen = remember(filter) { HashSet<String>() }
             Column(Modifier.fillMaxSize()) {
                 HomeTopBar(sync, onSync = { if (sync is SyncState.Off) onOpenSettings() else vm.pull() }, onSearch = onOpenSearch)
                 LazyRow(
@@ -233,7 +242,10 @@ fun HomeScreen(
                             item(key = "empty") { EmptyState(onOpenSearch, onOpenSettings) }
                         }
                     }
-                    items(feed, key = { it.key }) { ref ->
+                    itemsIndexed(feed, key = { _, r -> r.key }) { index, ref ->
+                        // items of the current filter that are new to the list rise in one after another
+                        val play = remember { index < Motion.StaggerCap && seen.add(ref.key) }
+                        Box(Modifier.animateItem(fadeInSpec = null).enterRise(play, index)) {
                         when (ref.kind) {
                             FeedKind.History -> entryBySlug[ref.slug]?.let { e ->
                                 HistoryCard(e, ref.source, detailOf(e.seriesId, details), posterOf(e), thumbs, statuses, now, onSkip, onDelete, ctx, onOpenSeries, startDownload)
@@ -244,6 +256,7 @@ fun HomeScreen(
                             FeedKind.Web -> ref.seriesId?.let { id -> cards[id] }?.let { card ->
                                 WebCard(card, downloads, filter == HomeFilter.Downloaded, onOpenSeries)
                             }
+                        }
                         }
                     }
                     if (filter == HomeFilter.All) {
@@ -264,8 +277,8 @@ fun HomeScreen(
         AnimatedVisibility(
             visible = sync is SyncState.Error,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut() + slideOutVertically { it / 2 },
+            enter = fadeIn(tween(Motion.Medium, easing = Motion.Enter)) + slideInVertically(tween(Motion.Medium, easing = Motion.Enter)) { if (reduced) 0 else toastPx },
+            exit = fadeOut(tween(Motion.Fast, easing = Motion.Exit)) + slideOutVertically(tween(Motion.Fast, easing = Motion.Exit)) { if (reduced) 0 else toastPx },
         ) {
             SyncToast(onRetry = vm::pull, modifier = Modifier.padding(16.dp))
         }
@@ -528,7 +541,7 @@ private fun YoutubeRow(onOpenSeries: (Int) -> Unit) {
         SectionHeader("พากย์ไทยจาก YouTube", trailing = "Ani-One Thailand")
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(YtCatalog.all(), key = { it.id }) { d ->
-                Column(Modifier.width(220.dp).clip(RoundedCornerShape(12.dp)).clickable { onOpenSeries(d.id) }) {
+                Column(Modifier.width(220.dp).pressClickable(role = null, shape = RoundedCornerShape(12.dp)) { onOpenSeries(d.id) }) {
                     Poster(d.posterUrl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = RoundedCornerShape(12.dp))
                     Text(
                         d.title, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -547,7 +560,7 @@ private fun FairyRow(onOpenSeries: (Int) -> Unit) {
         SectionHeader("พากย์ไทยจาก FairyAnime", trailing = "fairyanime.net")
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(FairyCatalog.all(), key = { it.id }) { d ->
-                Column(Modifier.width(220.dp).clip(RoundedCornerShape(12.dp)).clickable { onOpenSeries(d.id) }) {
+                Column(Modifier.width(220.dp).pressClickable(role = null, shape = RoundedCornerShape(12.dp)) { onOpenSeries(d.id) }) {
                     Poster(d.posterUrl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = RoundedCornerShape(12.dp))
                     Text(
                         d.title, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -567,7 +580,7 @@ private fun FourHdRow(onOpenSeries: (Int) -> Unit) {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(FourHdCatalog.all(), key = { it.id }) { d ->
                 val seasons = SeriesCache.peek(d.id)?.seasons?.size?.takeIf { it > 0 } ?: FourHdCatalog.seasonCount(d)
-                Column(Modifier.width(120.dp).clip(RoundedCornerShape(12.dp)).clickable { onOpenSeries(d.id) }) {
+                Column(Modifier.width(120.dp).pressClickable(role = null, shape = RoundedCornerShape(12.dp)) { onOpenSeries(d.id) }) {
                     Poster(d.posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f), shape = RoundedCornerShape(12.dp))
                     Text(
                         splitTitle(d.title).first, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,

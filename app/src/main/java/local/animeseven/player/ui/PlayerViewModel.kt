@@ -615,24 +615,6 @@ class PlayerViewModel(
         _ui.update { it.copy(rate = r) }
     }
 
-    fun markOpEnd() {
-        val pos = floor(posSec())
-        if (pos <= 0) return
-        history.setSkip(slug, introEnd = pos)
-        _ui.update { it.copy(introStart = 0.0, introEnd = pos) }
-        showPill("จำแล้ว: เรื่องนี้ข้าม OP ไป ${formatTime(pos)}", null, 3000)
-    }
-
-    fun markEdStart() {
-        val dur = durSec()
-        val pos = posSec()
-        if (dur <= 0 || pos >= dur) return
-        val outro = floor(dur - pos)
-        history.setSkip(slug, outroSkip = outro)
-        _ui.update { it.copy(outroSkip = outro) }
-        showPill("จำแล้ว: เรื่องนี้ข้าม ED ก่อนจบ ${formatTime(outro)}", null, 3000)
-    }
-
     fun onPillAction(p: Pill) {
         dismissPill(p.id)
         when (p.action) {

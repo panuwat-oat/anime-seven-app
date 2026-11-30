@@ -6,6 +6,9 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import local.animeseven.ui.theme.Motion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -49,7 +52,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -99,7 +101,6 @@ import local.animeseven.player.YouTubePlayer
 import local.animeseven.ui.components.Poster
 import local.animeseven.ui.components.VideoThumb
 import local.animeseven.ui.series.MeteredSheet
-import local.animeseven.ui.series.SkipSheet
 import local.animeseven.ui.settings.AppSwitch
 import local.animeseven.ui.splitTitle
 import local.animeseven.ui.theme.accent
@@ -130,6 +131,7 @@ internal fun BoxScope.WatchOverlay(
     qualityMenu: Boolean,
     onQualityMenu: (Boolean) -> Unit,
     onTouch: () -> Unit,
+    onHide: () -> Unit,
 ) {
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     val shownPos = dragFrac?.let { it * ui.durSec } ?: ui.posSec
@@ -139,7 +141,12 @@ internal fun BoxScope.WatchOverlay(
         onSeek = { vm.seekTo(it); dragFrac = null; onTouch() },
         modifier = Modifier.align(Alignment.BottomCenter),
     )
-    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.matchParentSize()) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(200, easing = Motion.Enter)),
+        exit = fadeOut(tween(Motion.Fast, easing = Motion.Exit)),
+        modifier = Modifier.matchParentSize(),
+    ) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
             Row(
@@ -150,13 +157,14 @@ internal fun BoxScope.WatchOverlay(
                 IconBtn(Icons.Rounded.Replay10, "ย้อน 10 วิ", size = 52.dp, onClick = { vm.seekBy(-10.0); onTouch() })
                 Box(
                     Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                        .clickable(role = Role.Button) { vm.togglePlay(); onTouch() },
+                        .clickable(role = Role.Button) {
+                            val resuming = !ui.playing
+                            vm.togglePlay()
+                            if (resuming) onHide() else onTouch()
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        if (ui.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (ui.playing) "หยุด" else "เล่น", tint = Color.White, modifier = Modifier.size(32.dp),
-                    )
+                    PlayPauseIcon(ui.playing, 32.dp)
                 }
                 IconBtn(Icons.Rounded.Forward10, "ข้าม 10 วิ", size = 52.dp, onClick = { vm.seekBy(10.0); onTouch() })
             }
@@ -196,6 +204,9 @@ private fun EdgeSeekBar(
     val curOnDrag by rememberUpdatedState(onDrag)
     val curOnSeek by rememberUpdatedState(onSeek)
     var lastFrac by remember { mutableStateOf(0f) }
+    val dragging = dragFrac != null
+    val lineDp = animateDpAsState(if (dragging) 5.dp else 3.dp, tween(Motion.Fast, easing = Motion.Enter), label = "edgeLine")
+    val thumbDp = animateDpAsState(if (dragging) 16.dp else if (showThumb) 12.dp else 0.dp, tween(Motion.Fast, easing = Motion.Enter), label = "edgeThumb")
     Box(
         modifier.fillMaxWidth().height(40.dp).clipToBounds()
             .semantics { contentDescription = "แถบเวลา" }
@@ -216,12 +227,12 @@ private fun EdgeSeekBar(
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val h = 3.dp.toPx()
+            val h = lineDp.value.toPx()
             val y = size.height - h
             val f = dragFrac ?: fraction(pos, dur)
             drawRect(Color.White.copy(alpha = 0.28f), Offset(0f, y), androidx.compose.ui.geometry.Size(size.width, h))
             drawRect(accent, Offset(0f, y), androidx.compose.ui.geometry.Size(size.width * f, h))
-            if (showThumb) drawCircle(accent, 6.dp.toPx(), Offset(size.width * f, size.height - h / 2))
+            if (thumbDp.value > 0.5.dp) drawCircle(accent, thumbDp.value.toPx() / 2f, Offset(size.width * f, size.height - h / 2))
         }
     }
 }
@@ -243,7 +254,6 @@ internal fun WatchPage(ui: UiState, vm: PlayerViewModel, onOpenSeries: () -> Uni
     val order = remember(ui.episodes, ui.ep) { watchEpisodes(ui.episodes.map { it.ep }, ui.ep) }
     val loaded = ui.seriesTitle.isNotBlank() || ui.episodes.isNotEmpty()
 
-    var showSkip by remember { mutableStateOf(false) }
     var askMetered by remember { mutableStateOf(false) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun askNotificationPermission() {
@@ -314,7 +324,6 @@ internal fun WatchPage(ui: UiState, vm: PlayerViewModel, onOpenSeries: () -> Uni
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    WatchChip(Icons.Rounded.ContentCut, "ข้าม OP/ED", onClick = { showSkip = true })
                     if (!vm.isYoutube && vm.slug.isNotEmpty() && ui.episodes.isNotEmpty()) {
                         val st = statuses[PrefetchPlanner.key(vm.slug, ui.ep)]
                         when (st?.state) {
@@ -412,7 +421,6 @@ internal fun WatchPage(ui: UiState, vm: PlayerViewModel, onOpenSeries: () -> Uni
         }
     }
 
-    if (showSkip) SkipSheet(vm.slug, ui.durSec) { showSkip = false; vm.reloadSkipTimes() }
     if (askMetered) {
         MeteredSheet(
             1, DownloadBudget.estimate(1, DownloadBudget.perEp(vm.slug, statuses)),

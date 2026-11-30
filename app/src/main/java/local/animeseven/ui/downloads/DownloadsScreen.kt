@@ -190,6 +190,7 @@ fun DownloadsScreen(onOpenSeries: (Int) -> Unit, onBack: (() -> Unit)? = null, o
                         else -> st.error.ifEmpty { "โหลดไม่สำเร็จ" }
                     }
                     VideoRow(
+                        modifier = Modifier.animateItem(),
                         thumb = Thumbs.spec(null, thumbs[Thumbs.key(slug, ep)], st.poster.ifEmpty { null }),
                         title = title,
                         subtitle = sub,
@@ -226,6 +227,7 @@ fun DownloadsScreen(onOpenSeries: (Int) -> Unit, onBack: (() -> Unit)? = null, o
             items(held, key = { "h:${it.slug}" }) { h ->
                 var menu by remember { mutableStateOf(false) }
                 VideoRow(
+                    modifier = Modifier.animateItem(),
                     thumb = Thumbs.spec(null, h.thumbEp?.let { thumbs[Thumbs.key(h.slug, it)] }, h.poster.ifEmpty { null }),
                     title = h.title,
                     subtitle = joinParts(
