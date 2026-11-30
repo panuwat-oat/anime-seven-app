@@ -15,7 +15,7 @@ class SkipController(
         /** OP reached: offer a button to skip to [toSec] (no automatic seek). */
         data class OfferSkipIntro(val toSec: Double) : Action
 
-        /** ED threshold reached: offer manual "next episode" (no countdown). */
+        /** ED threshold reached: the player counts down to the next episode (the user can keep watching). */
         data object OfferNext : Action
 
         /** Real end of the episode: automatic countdown to the next one. */

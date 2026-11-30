@@ -57,7 +57,7 @@ data class Pill(
     val target: Double = 0.0,
 )
 
-/** Up-next card: [progress] = elapsed fraction (0..1) of the countdown; [manual] = ED offer, no countdown. */
+/** Up-next card: [progress] = elapsed fraction (0..1) of the countdown; [manual] = ED reached with auto-next off, no countdown. */
 data class UpNext(val ep: Int, val progress: Float, val manual: Boolean = false)
 
 data class UiState(
@@ -505,11 +505,11 @@ class PlayerViewModel(
 
     // ---------------------------------------------------------------- next episode
 
-    /** ED threshold: manual card, no countdown, no auto switch. */
+    /** ED threshold: 10 s countdown to the next episode while the ED keeps playing (auto-next off: a card to confirm). */
     private fun onEdOffered() {
         val n = _ui.value.nextEp ?: return
         if (_ui.value.upNext != null) return
-        _ui.update { it.copy(upNext = UpNext(n, 0f, manual = true)) }
+        if (prefs.autoNext.value) startCountdown(n) else _ui.update { it.copy(upNext = UpNext(n, 0f, manual = true)) }
     }
 
     private fun onNextReached() {
@@ -519,6 +519,10 @@ class PlayerViewModel(
             return
         }
         if (!prefs.autoNext.value) return
+        startCountdown(n)
+    }
+
+    private fun startCountdown(n: Int) {
         upNextJob?.cancel()
         upNextJob = viewModelScope.launch {
             val t0 = SystemClock.elapsedRealtime()
