@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -44,6 +45,7 @@ class PlayerActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        volumeControlStream = AudioManager.STREAM_MUSIC
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.also {
                 it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -107,6 +109,32 @@ class PlayerActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && !isInMultiWindowMode) hideSystemBars()
+    }
+
+    // Player volume is remembered per device: entering the player applies the media volume used here last
+    // time, leaving it saves that level and puts back the volume other apps had.
+    // onResume/onPause, not onStart/onStop: Android ignores setStreamVolume once the app is in the background.
+    private var systemVolume = -1
+
+    override fun onResume() {
+        super.onResume()
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        systemVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val saved = container.prefs.playerVolume
+        if (saved >= 0 && saved != systemVolume) {
+            runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, saved, 0) }
+        }
+    }
+
+    override fun onPause() {
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        val now = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        container.prefs.playerVolume = now
+        if (systemVolume >= 0 && systemVolume != now) {
+            runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, systemVolume, 0) }
+        }
+        systemVolume = -1
+        super.onPause()
     }
 
     override fun onStop() {

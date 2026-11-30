@@ -78,6 +78,11 @@ class AppPrefs(context: Context) {
     val playbackRate: StateFlow<Float> = _playbackRate.asStateFlow()
     fun setPlaybackRate(v: Float) { sp.edit().putFloat("playbackRate", v).apply(); _playbackRate.value = v }
 
+    /** Media volume index used last time in the player on this device, -1 = never set. */
+    var playerVolume: Int
+        get() = sp.getInt("playerVolume", -1)
+        set(v) { sp.edit().putInt("playerVolume", v).apply() }
+
     private val _autoNext = MutableStateFlow(sp.getBoolean("autoNext", true))
     val autoNext: StateFlow<Boolean> = _autoNext.asStateFlow()
     fun setAutoNext(v: Boolean) { sp.edit().putBoolean("autoNext", v).apply(); _autoNext.value = v }
