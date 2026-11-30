@@ -27,7 +27,7 @@ object PlayerFactory {
     fun dataSourceFactory(okHttp: OkHttpClient, cache: Cache?): DataSource.Factory {
         val http = OkHttpDataSource.Factory(okHttp)
             .setUserAgent(USER_AGENT)
-            .setDefaultRequestProperties(mapOf("Referer" to REFERER, "Origin" to ORIGIN))
+            .setDefaultRequestProperties(mapOf("Referer" to REFERER, "Origin" to ORIGIN, "Accept" to "*/*"))
         val stripped = PngStripDataSource.Factory(http)
         if (cache == null) return stripped
         return CacheDataSource.Factory()

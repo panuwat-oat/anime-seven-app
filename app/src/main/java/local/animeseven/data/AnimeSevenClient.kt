@@ -68,7 +68,11 @@ class AnimeSevenClient(context: Context) {
     /** 4hd.me (Western series, Thai dub) resolver; shares this OkHttp. */
     val fourHd = FourHdClient(http)
 
+    /** FairyAnime (Thai dub) resolver; shares this OkHttp. */
+    val fairy = FairyClient(http)
+
     suspend fun series(id: Int): SeriesDetail = when {
+        FairyCatalog.isFairy(id) -> FairyCatalog.detail(id) ?: throw AnimeSevenException(ErrorKind.NotFound, "no fairy series $id")
         FourHdCatalog.isFourHd(id) -> fourHd.series(id)
         else -> YtCatalog.detail(id) ?: Parsers.parseSeriesDetail(get("$BASE/$id/"), fallbackId = id)
     }

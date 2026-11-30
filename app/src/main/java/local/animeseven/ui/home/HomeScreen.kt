@@ -72,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import local.animeseven.container
+import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.player.ui.PlayerActivity
@@ -130,7 +131,7 @@ fun HomeScreen(
 
     val cards = (web as? WebState.Ready)?.cards.orEmpty().associateBy { it.id }
     fun labelOf(e: Entry): String? =
-        e.seriesId?.takeIf { YtCatalog.isYt(it) || FourHdCatalog.isFourHd(it) }?.let { id -> details[id]?.episodes?.firstOrNull { it.ep == e.record.ep }?.label }
+        e.seriesId?.takeIf { YtCatalog.isYt(it) || FourHdCatalog.isFourHd(it) || FairyCatalog.isFairy(it) }?.let { id -> details[id]?.episodes?.firstOrNull { it.ep == e.record.ep }?.label }
     fun posterOf(e: Entry): String? = e.seriesId?.let { details[it]?.posterUrl ?: cards[it]?.posterUrl }
 
     val syncChip: @Composable () -> Unit = {
@@ -155,6 +156,7 @@ fun HomeScreen(
                             EntryRow(e, posterOf(e), labelOf(e), selected = e.slug == selected.slug, onClick = { selectedSlug = e.slug }, onSkip = onSkip, onDelete = onDelete)
                         }
                         if (YtCatalog.all().isNotEmpty()) item { YoutubeRow(onOpenSeries) }
+                        if (FairyCatalog.all().isNotEmpty()) item { FairyRow(onOpenSeries) }
                         if (FourHdCatalog.all().isNotEmpty()) item { FourHdRow(onOpenSeries) }
                     }
                 }
@@ -209,6 +211,9 @@ fun HomeScreen(
 
                     if (YtCatalog.all().isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) { YoutubeRow(onOpenSeries) }
+                    }
+                    if (FairyCatalog.all().isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { FairyRow(onOpenSeries) }
                     }
                     if (FourHdCatalog.all().isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) { FourHdRow(onOpenSeries) }
@@ -416,6 +421,25 @@ private fun YoutubeRow(onOpenSeries: (Int) -> Unit) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
                     )
                     Text("${d.seasons.size} ภาค · พากย์ไทย", color = text3, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FairyRow(onOpenSeries: (Int) -> Unit) {
+    Column {
+        SectionHeader("พากย์ไทยจาก FairyAnime", trailing = "fairyanime.net")
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(FairyCatalog.all(), key = { it.id }) { d ->
+                Column(Modifier.width(220.dp).clip(RoundedCornerShape(12.dp)).clickable { onOpenSeries(d.id) }) {
+                    Poster(d.posterUrl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = RoundedCornerShape(12.dp))
+                    Text(
+                        d.title, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+                    )
+                    Text("${d.episodes.size} ตอน · พากย์ไทย", color = text3, fontSize = 12.sp)
                 }
             }
         }

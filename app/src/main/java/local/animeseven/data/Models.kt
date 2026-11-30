@@ -52,6 +52,8 @@ data class SeriesDetail(
     val fourHd: Boolean = false,
     /** 4hd.me show page URL (history `seriesUrl`); empty for other sources. */
     val pageUrl: String = "",
+    /** FairyAnime catalog series (Thai dub): fixed episode list, video resolved at play time. */
+    val fairy: Boolean = false,
 )
 
 data class VideoSource(

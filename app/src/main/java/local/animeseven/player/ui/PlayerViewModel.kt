@@ -31,6 +31,7 @@ import local.animeseven.data.AnimeSevenException
 import local.animeseven.data.Episode
 import local.animeseven.data.ErrorKind
 import local.animeseven.data.SeriesDetail
+import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.player.YouTubePlayer
@@ -102,6 +103,7 @@ class PlayerViewModel(
 
     val isYoutube = YtCatalog.isYt(seriesId)
     val isFourHd = FourHdCatalog.isFourHd(seriesId)
+    val isFairy = FairyCatalog.isFairy(seriesId)
     /** 4hd links carry a ~3 h token in every URL: nothing there can be reused later, so keep them out of the disk cache. */
     val player: Player = when {
         isYoutube -> YouTubePlayer(app)
@@ -150,7 +152,7 @@ class PlayerViewModel(
 
         override fun onPlayerError(error: PlaybackException) {
             saveProgress(false)
-            fail(describePlayerError(error))
+            fail(describePlayerError(error, fairy = isFairy))
         }
     }
 
@@ -210,6 +212,7 @@ class PlayerViewModel(
                             when {
                                 isYoutube -> s.episodes.first().url
                                 isFourHd -> s.pageUrl
+                                isFairy -> s.episodes.first().url
                                 else -> "https://www.anime-seven.com/${s.id}/"
                             },
                         ),
@@ -223,7 +226,7 @@ class PlayerViewModel(
                 )
                 val titleParts = splitTitle(s.title)
                 val subtitle = listOf(
-                    if (isYoutube || isFourHd) episode.label else titleParts.second,
+                    if (isYoutube || isFourHd || isFairy) episode.label else titleParts.second,
                     if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
                 ).filter { it.isNotBlank() }.joinToString(" · ")
                 val startSec = if (resume > st.introEnd) resume else 0.0
@@ -235,7 +238,7 @@ class PlayerViewModel(
                 }
                 _ui.update {
                     it.copy(
-                        loadStep = 1, epLabel = episode.label, seriesTitle = if (isYoutube) s.title else titleParts.first, subtitle = subtitle, episodes = eps, prevEp = prevN, nextEp = nextN,
+                        loadStep = 1, epLabel = episode.label, seriesTitle = if (isYoutube || isFairy) s.title else titleParts.first, subtitle = subtitle, episodes = eps, prevEp = prevN, nextEp = nextN,
                         pageUrl = episode.url, introStart = introStart, introEnd = st.introEnd, outroSkip = st.outroSkip, startLabel = label,
                     )
                 }
@@ -252,7 +255,12 @@ class PlayerViewModel(
                     MediaItem.Builder().setMediaId(YouTubePlayer.videoIdOf(episode.url).orEmpty()).setUri(episode.url).build()
                 } else {
                     // 4hd: key can never collide with an anime-seven play id
-                    val key = if (isFourHd) "4hd-" + episode.url else episode.playId.toString()
+                    // fairy: playId is always 0, so key on the episode url too
+                    val key = when {
+                        isFourHd -> "4hd-" + episode.url
+                        isFairy -> "fa-" + episode.url
+                        else -> episode.playId.toString()
+                    }
                     PlayerFactory.mediaItem(src.manifestUrl, "${s.title} · ${episode.label.ifEmpty { "ตอนที่ $ep" }}", key)
                 }
                 player.setMediaItem(item, (startSec * 1000).toLong())
@@ -263,7 +271,9 @@ class PlayerViewModel(
                 throw e
             } catch (e: AnimeSevenException) {
                 fail(
-                    if (isFourHd && (e.kind == ErrorKind.NotFound || e.kind == ErrorKind.Parse)) {
+                    if (isFairy && e.kind != ErrorKind.Network) {
+                        FAIRY_GONE
+                    } else if (isFourHd && (e.kind == ErrorKind.NotFound || e.kind == ErrorKind.Parse)) {
                         "หาลิงก์ตัวเล่นจาก 4hd.me ไม่เจอ (เว็บอาจเปลี่ยน หรือตอนนี้ยังไม่มีพากย์ไทย)"
                     } else when (e.kind) {
                         ErrorKind.Network -> "ไม่มีเน็ต หรือเว็บไม่ตอบ"
@@ -302,7 +312,11 @@ class PlayerViewModel(
 
     /** anime-seven: nya player by play id. 4hd: resolve the episode page (fresh token every time). */
     private suspend fun resolveSource(episode: Episode): VideoSource =
-        if (isFourHd) client.fourHd.resolve(episode.url) else client.videoSource(episode.playId)
+        when {
+            isFourHd -> client.fourHd.resolve(episode.url)
+            isFairy -> client.fairy.resolve(episode.url)
+            else -> client.videoSource(episode.playId)
+        }
 
     private fun audioOptionsOf(tracks: Tracks): List<AudioOption> =
         tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }.mapIndexed { i, g ->
@@ -533,12 +547,15 @@ class PlayerViewModel(
     }
 }
 
-/** Map an ExoPlayer failure to a user-facing Thai reason. */
-internal fun describePlayerError(e: PlaybackException): String {
+internal const val FAIRY_GONE = "ไฟล์วิดีโอตอนนี้หายจากต้นทางแล้ว"
+
+/** Map an ExoPlayer failure to a user-facing Thai reason. [fairy]: an HTTP 404/410 means the source file is gone. */
+internal fun describePlayerError(e: PlaybackException, fairy: Boolean = false): String {
     if (e.errorCode == PlaybackException.ERROR_CODE_REMOTE_ERROR) e.message?.let { return it }
     var c: Throwable? = e
     while (c != null) {
         if (c is HttpDataSource.InvalidResponseCodeException) {
+            if (fairy && (c.responseCode == 404 || c.responseCode == 410)) return FAIRY_GONE
             return if (c.responseCode == 403 || c.responseCode == 404 || c.responseCode == 410) {
                 "ลิงก์วิดีโอหมดอายุหรือโดนบล็อก (HTTP ${c.responseCode})"
             } else {

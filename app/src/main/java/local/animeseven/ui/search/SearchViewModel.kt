@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import local.animeseven.AppContainer
 import local.animeseven.data.AnimeSevenException
 import local.animeseven.data.ErrorKind
+import local.animeseven.data.FairyCatalog
 import local.animeseven.data.SeriesCard
 import local.animeseven.ui.errorText
 
@@ -80,12 +81,23 @@ class SearchViewModel(private val c: AppContainer) : ViewModel() {
             return
         }
         _state.value = SearchState.Loading
+        // FairyAnime titles live in the local catalog: match them here, ahead of the web results
+        val local = FairyCatalog.all().filter { it.title.contains(q, ignoreCase = true) }.map {
+            SeriesCard(
+                id = it.id, url = "", title = it.title, fullTitle = it.title, posterUrl = it.posterUrl,
+                dub = true, sub = false, episodeRangeText = "${it.episodes.size} ตอน",
+            )
+        }
         try {
-            _state.value = SearchState.Done(c.client.search(q))
+            _state.value = SearchState.Done(local + c.client.search(q))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val k = (e as? AnimeSevenException)?.kind
+            if (local.isNotEmpty()) {
+                _state.value = SearchState.Done(local)
+                return
+            }
             _state.value = SearchState.Failed(
                 if (k == ErrorKind.Blocked) "เว็บกันการค้นหาอยู่ ลองใหม่อีกครั้ง" else errorText(e),
             )

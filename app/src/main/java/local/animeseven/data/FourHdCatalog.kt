@@ -24,7 +24,7 @@ object FourHdCatalog {
     @Volatile private var skips: Map<String, Pair<Int, Int>> = emptyMap()
     @Volatile private var seasonHints: Map<String, Int> = emptyMap()
 
-    fun isFourHd(id: Int) = id >= BASE
+    fun isFourHd(id: Int) = id in BASE until FairyCatalog.BASE
     fun all(): List<SeriesDetail> = series
     fun detail(id: Int): SeriesDetail? = series.firstOrNull { it.id == id }
     fun idForSlug(slug: String): Int? = series.firstOrNull { it.slug == slug }?.id

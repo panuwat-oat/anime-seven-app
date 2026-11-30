@@ -291,6 +291,8 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
                     for (e in row) {
                         EpisodeCell(
                             ep = if (yt) tabEps.indexOf(e) + 1 else e.ep,
+                            // FairyAnime catalogs can skip numbers: show the number from the episode's own label
+                            label = if (detail.fairy) Regex("""\d+""").find(e.label)?.value else null,
                             watched = e.ep in watched,
                             current = e.ep == curEp,
                             isNew = !yt && e.ep == lastEp && e.ep !in watched && e.ep != curEp,
@@ -326,6 +328,12 @@ private fun fmtSpeed(v: Float): String = DecimalFormat("0.##", java.text.Decimal
 
 @Composable
 private fun Tags(d: SeriesDetail) {
+    if (d.fairy) {
+        Tag("พากย์ไทย")
+        Tag("${d.episodes.size} ตอน")
+        Tag("จาก FairyAnime")
+        return
+    }
     if (d.fourHd) {
         Tag("พากย์ไทย")
         if (d.seasons.isNotEmpty()) Tag("${d.seasons.size} ซีซั่น")
@@ -467,6 +475,7 @@ private fun CompilationCard(
 @Composable
 private fun EpisodeCell(
     ep: Int,
+    label: String? = null,
     watched: Boolean,
     current: Boolean,
     isNew: Boolean,
@@ -488,7 +497,7 @@ private fun EpisodeCell(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            ep.toString(),
+            label ?: ep.toString(),
             color = if (watched && !current) text3 else if (current) Color.White else text,
             fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
         )

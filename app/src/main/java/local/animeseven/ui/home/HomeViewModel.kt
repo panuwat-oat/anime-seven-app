@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import local.animeseven.AppContainer
 import local.animeseven.data.SeriesCard
+import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.data.SeriesDetail
@@ -33,7 +34,7 @@ sealed interface WebState {
 private fun entriesOf(h: Map<String, Record>): List<Entry> =
     h.entries.filter { !it.value.deleted }
         .sortedByDescending { it.value.updated }
-        .map { Entry(it.key, it.value, seriesIdOf(it.value.seriesUrl) ?: YtCatalog.idForSlug(it.key) ?: FourHdCatalog.idForSlug(it.key)) }
+        .map { Entry(it.key, it.value, seriesIdOf(it.value.seriesUrl) ?: YtCatalog.idForSlug(it.key) ?: FourHdCatalog.idForSlug(it.key) ?: FairyCatalog.idForSlug(it.key)) }
 
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val entries: StateFlow<List<Entry>> = c.history.history

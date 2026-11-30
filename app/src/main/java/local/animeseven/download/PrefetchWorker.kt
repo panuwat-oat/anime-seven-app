@@ -16,6 +16,8 @@ import kotlinx.coroutines.withContext
 import local.animeseven.AppContainer
 import local.animeseven.container
 import local.animeseven.data.Episode
+import local.animeseven.data.FairyCatalog
+import local.animeseven.data.VideoSource
 import local.animeseven.player.PlayerFactory
 
 @UnstableApi
@@ -34,7 +36,7 @@ class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWork
             for ((slug, rec) in PrefetchPlanner.candidates(history, now).take(PrefetchPlanner.MAX_TOTAL)) {
                 val url = rec.seriesUrl ?: continue
                 try {
-                    episodes[slug] = c.client.seriesBySlugUrl(url).episodes
+                    episodes[slug] = episodesOf(c, slug, url)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -72,7 +74,7 @@ class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWork
         mark(EpState.Downloading)
         var downloader: HlsDownloader? = null
         try {
-            val manifest = c.client.videoSource(p.playId).manifestUrl
+            val manifest = sourceOf(c, p.slug, p.ep, p.playId).manifestUrl
             val target = resolveMediaPlaylist(c, manifest)
             val factory = CacheDataSource.Factory()
                 .setCache(c.mediaCache)
@@ -104,6 +106,24 @@ class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
+    /** FairyAnime series come from the bundled catalog (no page to fetch); everything else from anime-seven. */
+    private suspend fun episodesOf(c: AppContainer, slug: String, seriesUrl: String): List<Episode> {
+        if (slug.startsWith("fa-")) {
+            return FairyCatalog.idForSlug(slug)?.let { FairyCatalog.detail(it) }?.episodes ?: emptyList()
+        }
+        return c.client.seriesBySlugUrl(seriesUrl).episodes
+    }
+
+    /** Fresh video source for an episode: FairyAnime resolves from its watch url, anime-seven from the play id. */
+    private suspend fun sourceOf(c: AppContainer, slug: String, ep: Int, playId: Long): VideoSource {
+        if (slug.startsWith("fa-")) {
+            val url = FairyCatalog.idForSlug(slug)?.let { FairyCatalog.detail(it) }?.episodes?.firstOrNull { it.ep == ep }?.url
+                ?: throw IllegalStateException("fairy episode $slug#$ep not in catalog")
+            return c.client.fairy.resolve(url)
+        }
+        return c.client.videoSource(playId)
+    }
+
     /** If [manifest] is a master playlist, the best variant's playlist URL; else [manifest] itself. */
     private suspend fun resolveMediaPlaylist(c: AppContainer, manifest: String): String {
         val text = fetchText(c, manifest) ?: return manifest
@@ -120,7 +140,7 @@ class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWork
         for ((slug, ep) in victims) {
             try {
                 val playId = status.statusFor(slug, ep)?.playId ?: continue
-                val manifest = c.client.videoSource(playId).manifestUrl
+                val manifest = sourceOf(c, slug, ep, playId).manifestUrl
                 val mediaUrl = resolveMediaPlaylist(c, manifest)
                 val text = fetchText(c, mediaUrl) ?: continue
                 for (u in HlsPlaylists.segmentUrls(text, mediaUrl)) c.mediaCache.removeResource(u)

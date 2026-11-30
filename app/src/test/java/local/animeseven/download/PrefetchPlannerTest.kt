@@ -43,6 +43,14 @@ class PrefetchPlannerTest {
         assertEquals(listOf("a"), PrefetchPlanner.candidates(h, now).map { it.first })
     }
 
+    @Test fun fairy_isACandidate() {
+        val m = LinkedHashMap<String, JsonElement>()
+        m["updated"] = JsonPrimitive(now - day)
+        m["ep"] = JsonPrimitive(1)
+        m["seriesUrl"] = JsonPrimitive("https://fairyanime.net/watch/abc.html")
+        assertEquals(listOf("f"), PrefetchPlanner.candidates(mapOf("f" to Record(JsonObject(m))), now).map { it.first })
+    }
+
     @Test fun notDone_includesCurrentAndNextThree() {
         val h = mapOf("a" to rec(5, false, now - day))
         val p = PrefetchPlanner.plan(h, mapOf("a" to eps(20)), now)

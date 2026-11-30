@@ -323,9 +323,9 @@ private fun safeInsets(
 private fun epName(ui: UiState) = ui.epLabel.ifBlank { "ตอนที่ ${ui.ep}" }
 
 @Composable
-private fun YoutubeChip() {
+private fun SourceChip(label: String) {
     Text(
-        "เล่นผ่าน YouTube", color = text2, fontSize = 11.sp, maxLines = 1,
+        label, color = text2, fontSize = 11.sp, maxLines = 1,
         modifier = Modifier.padding(end = 4.dp).clip(RoundedCornerShape(10.dp)).background(Chrome)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     )
@@ -393,7 +393,7 @@ private fun Controls(
                     Text(ui.subtitle, color = text2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (vm.isYoutube) YoutubeChip()
+            if (vm.isYoutube) SourceChip("เล่นผ่าน YouTube") else if (vm.isFairy) SourceChip("FairyAnime")
             AudioButton(ui, vm, audioMenu, onAudioMenu, onTouch)
             RateButton(ui, vm, rateMenu, onRateMenu, onTouch)
             IconBtn(Icons.Rounded.Lock, "ล็อกจอ", onClick = onLock)
