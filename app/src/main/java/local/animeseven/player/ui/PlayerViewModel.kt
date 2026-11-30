@@ -45,7 +45,8 @@ import kotlin.math.floor
 
 enum class Phase { Loading, Ready, Error }
 
-enum class PillAction { SkipIntro }
+/** SkipIntro = jump past the OP; KeepIntro = cancel the OP countdown and keep watching. */
+enum class PillAction { SkipIntro, KeepIntro }
 
 /** Top-center transient message (skip-OP toast, "saved" confirmations). */
 data class Pill(
@@ -53,7 +54,7 @@ data class Pill(
     val text: String,
     val action: PillAction? = null,
     val actionLabel: String? = null,
-    /** Seek target (sec) for [PillAction.SkipIntro]. */
+    /** End of the OP (sec): seek target for [PillAction.SkipIntro], kept for [PillAction.KeepIntro]. */
     val target: Double = 0.0,
 )
 
@@ -128,6 +129,7 @@ class PlayerViewModel(
     private var loadJob: Job? = null
     private var upNextJob: Job? = null
     private var pillJob: Job? = null
+    private var introJob: Job? = null
     private var pillSeq = 0L
     private var lastSaveAt = 0L
 
@@ -201,6 +203,7 @@ class PlayerViewModel(
     private fun load(ep: Int) {
         loadJob?.cancel()
         cancelUpNext()
+        introJob?.cancel()
         player.stop()
         _ui.update {
             it.copy(
@@ -453,11 +456,7 @@ class PlayerViewModel(
         when (val a = skip.onTick(pos, dur, playing)) {
             SkipController.Action.None -> Unit
             is SkipController.Action.SeekTo -> player.seekTo((a.sec * 1000).toLong())
-            is SkipController.Action.OfferSkipIntro -> {
-                val rate = _ui.value.rate.toDouble().coerceAtLeast(0.25)
-                val ms = (((a.toSec - pos) / rate) * 1000).toLong().coerceIn(3000L, 120000L)
-                showPill("กำลังเล่น OP", PillAction.SkipIntro, ms, "ข้าม OP", a.toSec)
-            }
+            is SkipController.Action.OfferSkipIntro -> offerSkipIntro(a.toSec, pos)
             SkipController.Action.OfferNext -> onEdOffered()
             SkipController.Action.NextEpisode -> onNextReached()
         }
@@ -608,10 +607,54 @@ class PlayerViewModel(
 
     fun onPillAction(p: Pill) {
         dismissPill(p.id)
-        if (p.action == PillAction.SkipIntro) {
-            seekTo(p.target)
-            showPill("ข้าม OP → ${formatTime(p.target)}", null, 2000)
+        when (p.action) {
+            PillAction.SkipIntro -> skipIntroNow(p.target)
+            // "ดู OP": stop the countdown, leave a skip button up until the OP ends
+            PillAction.KeepIntro -> {
+                introJob?.cancel()
+                showIntroButton(p.target, posSec())
+            }
+            null -> Unit
         }
+    }
+
+    /** OP reached: count down 5 s (the OP keeps playing), then skip it. "ดู OP" cancels. */
+    private fun offerSkipIntro(toSec: Double, pos: Double) {
+        introJob?.cancel()
+        val rate = _ui.value.rate.toDouble().coerceAtLeast(0.25)
+        if ((toSec - pos) / rate <= INTRO_COUNTDOWN_S) {
+            showIntroButton(toSec, pos) // OP ends before the countdown would
+            return
+        }
+        showPill("ข้าม OP ใน $INTRO_COUNTDOWN_S วิ", PillAction.KeepIntro, (INTRO_COUNTDOWN_S + 1) * 1000L, "ดู OP", toSec)
+        val id = pillSeq
+        introJob = viewModelScope.launch {
+            for (left in INTRO_COUNTDOWN_S - 1 downTo 1) {
+                delay(1000)
+                // replaced by another message: leave the OP alone
+                if (_ui.value.pill?.id != id) return@launch
+                _ui.update { if (it.pill?.id == id) it.copy(pill = it.pill.copy(text = "ข้าม OP ใน $left วิ")) else it }
+            }
+            delay(1000)
+            if (_ui.value.pill?.id == id) skipIntroNow(toSec)
+        }
+    }
+
+    /** Jump past the OP (countdown ran out / button). No jump if playback already left the OP. */
+    private fun skipIntroNow(toSec: Double) {
+        if (posSec() >= toSec - 1) {
+            _ui.update { if (it.pill?.action != null) it.copy(pill = null) else it }
+            return
+        }
+        seekTo(toSec)
+        showPill("ข้าม OP → ${formatTime(toSec)}", null, 2000)
+    }
+
+    /** A skip button until the OP ends (no auto seek). */
+    private fun showIntroButton(toSec: Double, pos: Double) {
+        val rate = _ui.value.rate.toDouble().coerceAtLeast(0.25)
+        val ms = (((toSec - pos) / rate) * 1000).toLong().coerceIn(3000L, 120000L)
+        showPill("กำลังเล่น OP", PillAction.SkipIntro, ms, "ข้าม OP", toSec)
     }
 
     private fun showPill(text: String, action: PillAction?, ms: Long, actionLabel: String? = null, target: Double = 0.0) {
@@ -643,6 +686,9 @@ class PlayerViewModel(
 
     companion object {
         const val UP_NEXT_MS = 10000L
+
+        /** OP reached: seconds counted down before the player skips it by itself. */
+        const val INTRO_COUNTDOWN_S = 5
     }
 }
 
