@@ -75,11 +75,11 @@ class HomeFeedTest {
         assertEquals(0, i.countFor("b", 99))
     }
 
-    @Test fun filterNames_roundTrip_unknownFallsBackToAll() {
+    @Test fun filterNames_roundTrip_unknownFallsBackToContinue() {
         HomeFilter.entries.forEach { assertEquals(it, HomeFilter.of(it.name)) }
-        assertEquals(HomeFilter.All, HomeFilter.of("nope"))
-        assertEquals(HomeFilter.All, HomeFilter.of(null))
-        assertEquals(listOf("ทั้งหมด", "ดูต่อ", "พากย์ไทย", "ซีรีส์ฝรั่ง", "โหลดไว้"), HomeFilter.entries.map { it.label })
+        assertEquals(HomeFilter.Continue, HomeFilter.of("nope"))
+        assertEquals(HomeFilter.Continue, HomeFilter.of(null))
+        assertEquals(listOf("ดูต่อ", "ทั้งหมด", "พากย์ไทย", "ซีรีส์ฝรั่ง", "โหลดไว้"), HomeFilter.entries.map { it.label })
     }
 
     @Test fun sourceOfId() {

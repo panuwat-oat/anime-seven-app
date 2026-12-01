@@ -19,14 +19,14 @@ import kotlin.math.ceil
 
 /** Filter chips, in display order. */
 enum class HomeFilter(val label: String) {
-    All("ทั้งหมด"),
     Continue("ดูต่อ"),
+    All("ทั้งหมด"),
     ThaiDub("พากย์ไทย"),
     Western("ซีรีส์ฝรั่ง"),
     Downloaded("โหลดไว้");
 
     companion object {
-        fun of(name: String?): HomeFilter = entries.firstOrNull { it.name == name } ?: All
+        fun of(name: String?): HomeFilter = entries.firstOrNull { it.name == name } ?: Continue
     }
 }
 

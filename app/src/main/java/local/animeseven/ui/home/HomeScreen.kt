@@ -151,7 +151,7 @@ fun HomeScreen(
     val thumbs by c.epThumbs.urls.collectAsStateWithLifecycle()
     var skipTarget by remember { mutableStateOf<Entry?>(null) }
     var selectedSlug by rememberSaveable { mutableStateOf<String?>(null) }
-    var filterName by rememberSaveable { mutableStateOf(HomeFilter.All.name) }
+    var filterName by rememberSaveable { mutableStateOf(HomeFilter.Continue.name) }
     val startDownload = rememberDownloadStarter()
     val filter = HomeFilter.of(filterName)
 
@@ -235,7 +235,7 @@ fun HomeScreen(
                     }
                 }
                 LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
-                    if (filter == HomeFilter.All && entries.isEmpty()) {
+                    if ((filter == HomeFilter.All || filter == HomeFilter.Continue) && entries.isEmpty()) {
                         if (sync is SyncState.Syncing) {
                             items(3, key = { "skeleton-$it" }) { SkeletonVideoCard() }
                         } else {
@@ -267,7 +267,7 @@ fun HomeScreen(
                             }
                             is WebState.Ready -> Unit
                         }
-                    } else if (feed.isEmpty()) {
+                    } else if (feed.isEmpty() && !(filter == HomeFilter.Continue && entries.isEmpty())) {
                         item(key = "empty-filter") { EmptyFilter(filter) }
                     }
                 }
