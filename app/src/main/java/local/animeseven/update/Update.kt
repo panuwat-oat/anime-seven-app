@@ -145,8 +145,17 @@ class UpdateChecker private constructor(private val appContext: Context) {
     private val prefs get() = appContext.getSharedPreferences("update", Context.MODE_PRIVATE)
     private val dir get() = File(appContext.cacheDir, "updates")
 
+    /**
+     * Version the installer was last opened for, but this (new) process still runs an older build:
+     * the update did not take (installer failed or was cancelled). Read once per process, then cleared.
+     */
+    val failedVersion: String?
+
     init {
         runCatching { dir.listFiles()?.forEach { it.delete() } }
+        val pending = prefs.getString("pendingTo", null)
+        prefs.edit().remove("pendingTo").apply()
+        failedVersion = pending?.takeIf { compareVersions(it, BuildConfig.VERSION_NAME) > 0 }
     }
 
     var dismissedVersion: String?
@@ -281,6 +290,7 @@ class UpdateChecker private constructor(private val appContext: Context) {
             )
             return
         }
+        _info.value?.version?.let { prefs.edit().putString("pendingTo", it).apply() }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", file)
         ctx.startActivity(
             Intent(Intent.ACTION_VIEW)
@@ -490,7 +500,8 @@ fun UpdatePrompt() {
     }
 
     val shown = info ?: return
-    val autoShow = !autoDismissed && checker.dismissedVersion != shown.version
+    val failed = checker.failedVersion == shown.version
+    val autoShow = !autoDismissed && (checker.dismissedVersion != shown.version || failed)
     if (!(autoShow || requested)) return
 
     fun dismiss() {
@@ -507,12 +518,21 @@ fun UpdatePrompt() {
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.PlayArrow, null, tint = text) }
                 Column {
-                    Text("มีเวอร์ชันใหม่ ${shown.version}", color = text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (failed) "อัปเดตเป็น ${shown.version} ไม่สำเร็จ" else "มีเวอร์ชันใหม่ ${shown.version}",
+                        color = text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    )
                     Text(
                         "ตอนนี้ ${BuildConfig.VERSION_NAME} · ${mb(shown.sizeBytes)} MB · ออก ${thaiDate(shown.publishedAt)}",
                         color = text3, fontSize = 12.5.sp,
                     )
                 }
+            }
+            if (failed) {
+                Text(
+                    "แอปยังเป็นเวอร์ชันเดิม — ตัวติดตั้งของ Android ไม่ได้ติดตั้งให้ (ถูกยกเลิกหรือติดตั้งไม่ผ่าน) กด \"ติดตั้ง\" เพื่อลองอีกครั้ง",
+                    color = err, fontSize = 12.5.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 12.dp),
+                )
             }
             if (shown.notes.isNotBlank()) {
                 Column(
