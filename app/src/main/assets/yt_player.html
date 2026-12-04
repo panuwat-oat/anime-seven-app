@@ -35,9 +35,14 @@ function ytPlay() { whenReady(function () { if (want) want.pauseOnStart = false;
 function ytPause() { whenReady(function () { if (want) want.pauseOnStart = true; P.pauseVideo(); }); }
 function ytStop() { whenReady(function () { want = null; P.stopVideo(); }); }
 function ytSeek(s) { whenReady(function () { P.seekTo(s, true); }); }
-function ytRate(r) { whenReady(function () { P.setPlaybackRate(r); }); }
+// YouTube drops the rate back to 1x on every loadVideoById (and sometimes after pause/resize):
+// remember what Kotlin asked for and re-apply it whenever the player reports something else.
+var wantRate = 1;
+function ytRate(r) { wantRate = r; whenReady(function () { P.setPlaybackRate(r); }); }
 setInterval(function () {
   if (!ready || !P.getCurrentTime) return;
+  var st = P.getPlayerState();
+  if ((st === 1 || st === 2) && P.getPlaybackRate && P.getPlaybackRate() !== wantRate) P.setPlaybackRate(wantRate);
   if (want) {
     var vd = P.getVideoData && P.getVideoData();
     if ((!vd || vd.video_id !== want.id) && Date.now() - want.at > 2500) {
