@@ -72,7 +72,14 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
         loadDataWithBaseURL(ORIGIN, html, "text/html", "utf-8", null)
     }
 
-    private fun js(code: String) = webView.evaluateJavascript(code, null)
+    // loadDataWithBaseURL is async: until the page has defined ytLoad & co. (it calls A.onBoot),
+    // evaluateJavascript would throw "ytLoad is not defined" and the first load would be lost.
+    private var pageReady = false
+    private val pendingJs = mutableListOf<String>()
+
+    private fun js(code: String) {
+        if (pageReady) webView.evaluateJavascript(code, null) else pendingJs += code
+    }
 
     override fun getState(): State {
         val playlist = items.map {
@@ -189,6 +196,15 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
 
     private inner class Bridge {
         // called on a WebView binder thread → hop to main
+        @JavascriptInterface fun onBoot() {
+            main.post {
+                Log.d(TAG, "page ready, flushing ${pendingJs.size} calls")
+                pageReady = true
+                pendingJs.forEach { webView.evaluateJavascript(it, null) }
+                pendingJs.clear()
+            }
+        }
+
         @JavascriptInterface fun onReady() { Log.d(TAG, "ready") }
 
         @JavascriptInterface fun onState(s: Int) {

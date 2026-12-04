@@ -50,6 +50,8 @@ setInterval(function () {
   }
   A.onTime(P.getCurrentTime() || 0, P.getDuration() || 0, P.getVideoLoadedFraction() || 0, P.getPlayerState());
 }, 250);
+// every yt* function now exists: let Kotlin send the calls it queued meanwhile
+A.onBoot();
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
 </body></html>
