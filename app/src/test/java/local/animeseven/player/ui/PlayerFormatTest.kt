@@ -1,6 +1,8 @@
 package local.animeseven.player.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -176,5 +178,12 @@ class WatchPageTest {
         assertEquals(WatchLayout.Full, watchLayoutFor(360, 780, false, true))
         assertEquals(WatchLayout.Full, watchLayoutFor(744, 700, false, true))
         assertEquals(WatchLayout.Full, watchLayoutFor(360, 780, true, false))
+    }
+
+    @Test fun rateMatches_ignoresFloatNoiseOnly() {
+        assertTrue(rateMatches(1.5f, 1.5f))
+        assertTrue(rateMatches(1.4999f, 1.5f))
+        assertFalse(rateMatches(1f, 1.5f))
+        assertFalse(rateMatches(1.25f, 1.5f))
     }
 }

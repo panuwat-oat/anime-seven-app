@@ -44,6 +44,9 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
     private var durMs = C.TIME_UNSET
     private var bufMs = 0L
     private var speed = 1f
+    /** Rate the embed itself reports (0 = unknown yet); read by the speed watchdog in PlayerViewModel. */
+    var actualRate = 0f
+        private set
     private var error: PlaybackException? = null
     private var ended = false
 
@@ -166,6 +169,9 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
         return Futures.immediateVoidFuture()
     }
 
+    /** Re-send the rate even if [speed] already equals it (the page may have lost it). */
+    fun forceRate(r: Float) { speed = r; js("ytRate($r)") }
+
     override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
         speed = playbackParameters.speed
         js("ytRate($speed)")
@@ -187,8 +193,9 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
         return Futures.immediateVoidFuture()
     }
 
-    private fun onTime(t: Double, d: Double, loaded: Double, s: Int) {
+    private fun onTime(t: Double, d: Double, loaded: Double, s: Int, r: Double) {
         if (!prepared) return
+        actualRate = r.toFloat()
         ytState = s
         val now = SystemClock.elapsedRealtime()
         if (d > 0) durMs = (d * 1000).toLong()
@@ -228,8 +235,8 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
             }
         }
 
-        @JavascriptInterface fun onTime(t: Double, d: Double, loaded: Double, s: Int) {
-            main.post { this@YouTubePlayer.onTime(t, d, loaded, s) }
+        @JavascriptInterface fun onTime(t: Double, d: Double, loaded: Double, s: Int, r: Double) {
+            main.post { this@YouTubePlayer.onTime(t, d, loaded, s, r) }
         }
 
         @JavascriptInterface fun onError(code: Int) {

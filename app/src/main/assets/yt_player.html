@@ -53,7 +53,7 @@ setInterval(function () {
       P.pauseVideo();
     }
   }
-  A.onTime(P.getCurrentTime() || 0, P.getDuration() || 0, P.getVideoLoadedFraction() || 0, P.getPlayerState());
+  A.onTime(P.getCurrentTime() || 0, P.getDuration() || 0, P.getVideoLoadedFraction() || 0, P.getPlayerState(), (P.getPlaybackRate && P.getPlaybackRate()) || 0);
 }, 250);
 // every yt* function now exists: let Kotlin send the calls it queued meanwhile
 A.onBoot();

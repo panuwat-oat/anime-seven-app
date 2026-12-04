@@ -22,6 +22,9 @@ fun formatRate(rate: Float): String {
     return "$txt×"
 }
 
+/** Engine rate equals the chosen one (float noise from YouTube / ExoPlayer ignored). */
+fun rateMatches(actual: Float, want: Float): Boolean = kotlin.math.abs(actual - want) < 0.01f
+
 val PLAYBACK_RATES = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 
 

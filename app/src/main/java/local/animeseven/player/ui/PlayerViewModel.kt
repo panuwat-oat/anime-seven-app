@@ -36,6 +36,8 @@ import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.player.YouTubePlayer
+import android.util.Log
+import androidx.media3.common.PlaybackParameters
 import local.animeseven.data.VideoSource
 import local.animeseven.player.PlayerFactory
 import local.animeseven.player.SkipController
@@ -141,6 +143,8 @@ class PlayerViewModel(
     private var introJob: Job? = null
     private var pillSeq = 0L
     private var lastSaveAt = 0L
+    private var lastRateCheckAt = 0L
+    private var rateMisses = 0
 
     /** Elapsed-realtime when the current continuous buffering began (0 = not buffering). */
     private var bufferingSince = 0L
@@ -490,10 +494,37 @@ class PlayerViewModel(
         }
         val now = SystemClock.elapsedRealtime()
         checkSlowNet(now)
+        if (playing && now - lastRateCheckAt >= RATE_CHECK_MS) {
+            lastRateCheckAt = now
+            checkRate()
+        }
         if (now - lastSaveAt >= 5000) {
             lastSaveAt = now
             saveProgress(false)
         }
+    }
+
+    /**
+     * Speed watchdog (every [RATE_CHECK_MS] while playing): the engine's real rate drifted from the chosen one
+     * (YouTube resets to 1x on its own) -> re-apply; still wrong at the next check -> reload the episode here.
+     */
+    private fun checkRate() {
+        val want = prefs.playbackRate.value
+        val yt = player as? YouTubePlayer
+        if (yt != null && adShowing.value) return
+        val actual = yt?.actualRate ?: player.playbackParameters.speed
+        if (actual <= 0f) return
+        if (rateMatches(actual, want)) { rateMisses = 0; return }
+        rateMisses++
+        Log.w("A7rate", "rate $actual != $want (miss $rateMisses)")
+        if (rateMisses >= 2) {
+            rateMisses = 0
+            saveProgress(false)
+            load(_ui.value.ep)
+            return
+        }
+        if (yt != null) yt.forceRate(want) else player.playbackParameters = PlaybackParameters(want)
+        showPill("ความเร็วตกเป็น ${formatRate(actual)} → ตั้งกลับเป็น ${formatRate(want)}", null, 3000)
     }
 
     /** Buffering > 4 s on a sharp choice: suggest the lowest rendition (once per episode); [onPlaybackStateChanged] hides it. */
@@ -706,6 +737,9 @@ class PlayerViewModel(
 
         /** OP reached: seconds counted down before the player skips it by itself. */
         const val INTRO_COUNTDOWN_S = 5
+
+        /** How often the speed watchdog compares the engine's real rate with the chosen one. */
+        const val RATE_CHECK_MS = 10_000L
     }
 }
 
