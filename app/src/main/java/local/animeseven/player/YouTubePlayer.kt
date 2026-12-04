@@ -18,6 +18,8 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +69,13 @@ class YouTubePlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper())
             }
         }
         addJavascriptInterface(Bridge(), "A")
+        // lock the embed to its sharpest quality (YouTube's own pick follows the small view size)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            val q = context.assets.open("yt_quality.js").bufferedReader().use { it.readText() }
+            WebViewCompat.addDocumentStartJavaScript(
+                this, q, setOf("https://www.youtube.com", "https://www.youtube-nocookie.com"),
+            )
+        }
         val html = context.assets.open("yt_player.html").bufferedReader().use { it.readText() }
         // YouTube requires embeds to identify themselves by Referer; WebView apps use https://<package>.
         loadDataWithBaseURL(ORIGIN, html, "text/html", "utf-8", null)
