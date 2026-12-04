@@ -340,6 +340,10 @@ fun PlayerScreen(
                                 if (p.action == PillAction.SkipIntro) overlay = false
                                 vm.onPillAction(p)
                             },
+                            onSkipNow = {
+                                overlay = false
+                                vm.skipIntroFromPill(p)
+                            },
                             compact = watch,
                         )
                     }
@@ -928,7 +932,7 @@ internal fun PlayPauseIcon(playing: Boolean, size: androidx.compose.ui.unit.Dp) 
 }
 
 @Composable
-private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit, compact: Boolean = false) {
+private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit, onSkipNow: () -> Unit = {}, compact: Boolean = false) {
     // the skip-OP countdown fills the pill left to right over its 5 s (linear), instead of only the number dropping
     val fill = remember(p.id) { Animatable(0f) }
     val counting = p.action == PillAction.KeepIntro
@@ -952,7 +956,20 @@ private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit, compact:
                 Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onAction)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(p.actionLabel.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+            ) { Text(p.actionLabel.orEmpty(), color = if (counting) text3 else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+        }
+        // OP countdown: "ข้ามเลย" skips right away (white button, 36dp inside a 48dp touch box)
+        if (counting) {
+            Box(Modifier.heightIn(min = 48.dp).clickable(onClick = onSkipNow), contentAlignment = Alignment.Center) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("ข้ามเลย", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Rounded.SkipNext, null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                }
+            }
         }
     }
 }

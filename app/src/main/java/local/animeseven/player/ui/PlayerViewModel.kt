@@ -628,6 +628,13 @@ class PlayerViewModel(
         }
     }
 
+    /** "ข้ามเลย" during the OP countdown: skip now instead of waiting for it to run out. */
+    fun skipIntroFromPill(p: Pill) {
+        introJob?.cancel()
+        dismissPill(p.id)
+        skipIntroNow(p.target)
+    }
+
     /** OP reached: count down 5 s (the OP keeps playing), then skip it. "ดู OP" cancels. */
     private fun offerSkipIntro(toSec: Double, pos: Double) {
         introJob?.cancel()
