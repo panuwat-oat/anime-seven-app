@@ -293,7 +293,7 @@ private fun Bars(bars: List<StatsBar>, range: StatsRange, r: StatsResult, titleO
                 Text(if (b.sec > 0) hmCompact(b.sec) else "–", color = text2, fontSize = 11.sp, maxLines = 1, softWrap = false)
                 Box(
                     Modifier.padding(top = 4.dp).width(34.dp)
-                        .height(if (b.sec > 0) (b.sec.toFloat() / max * 80).coerceAtLeast(4f).dp else 2.dp)
+                        .height(if (b.sec > 0) (b.sec.toFloat() / max * 72).coerceAtLeast(4f).dp else 2.dp)
                         .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
                         .background(if (b.sec == 0L) line else if (last) accent else lineStrong),
                 )
@@ -365,7 +365,7 @@ private fun GenreBlock(r: StatsResult, titleOf: (String) -> String, onPick: (Str
                     Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(surface3)) {
                         Box(Modifier.fillMaxWidth((g.sec.toFloat() / max).coerceIn(0.02f, 1f)).fillMaxSize().clip(RoundedCornerShape(5.dp)).background(if (i == 0) accent else text2))
                     }
-                    Text(hm(g.sec), color = text2, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    Text(hm(g.sec), color = text2, fontSize = 12.sp, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(80.dp))
                 }
             }
         }
@@ -401,7 +401,7 @@ private fun TopSeriesRow(title: String, sub: String, sec: Long, frac: Float, pic
                 Box(Modifier.fillMaxWidth(frac.coerceIn(0.02f, 1f)).fillMaxSize().background(accent))
             }
         }
-        Text(hm(sec), color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        Text(hm(sec), color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(84.dp))
     }
 }
 
