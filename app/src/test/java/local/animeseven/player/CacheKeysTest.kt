@@ -36,4 +36,18 @@ class CacheKeysTest {
         assertEquals("custom", CacheKeys.keyFor(u, "custom"))
         assertNull(CacheKeys.stableKey("not a url"))
     }
+
+    private val hdrSeg = "https://www.life26092026.online/file/hls13/290855f2d010ae48b814c7f087d7bda0_1080/290855f2d010ae48b814c7f087d7bda0-3.webp?s=m13"
+
+    @Test fun hdrSegment_keyedByPath_hostAndQueryIgnored() {
+        val key = "hdr:/file/hls13/290855f2d010ae48b814c7f087d7bda0_1080/290855f2d010ae48b814c7f087d7bda0-3.webp"
+        assertEquals(key, CacheKeys.stableKey(hdrSeg))
+        assertEquals(key, CacheKeys.keyFor(hdrSeg.replace("life26092026.online", "moon26092026.online").replace("?s=m13", "?s=m99"), "hdr-spec"))
+    }
+
+    @Test fun hdrPlaylists_keepFullUrl() {
+        val m = "https://main.24playerhd.com/m3u8/abc/abc438.m3u8"
+        assertNull(CacheKeys.stableKey(m))
+        assertEquals(m, CacheKeys.keyFor(m, null))
+    }
 }

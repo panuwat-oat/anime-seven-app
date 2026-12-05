@@ -15,14 +15,14 @@ import java.io.File
 
 /** Thai-dub series from fairyanime.net (catalog/fairy.json). Episodes are fixed in the catalog; the video is resolved at play time by [FairyClient]. */
 object FairyCatalog {
-    /** 1_000_000 = YouTube, 2_000_000 = 4hd.me, so FairyAnime starts at 3_000_000. */
+    /** 1_000_000 = YouTube, 2_000_000 = 4hd.me, so FairyAnime starts at 3_000_000 (123-hdr.com takes over at 4_000_000). */
     const val BASE = 3_000_000
     const val REMOTE = "https://raw.githubusercontent.com/panuwat-oat/anime-seven-app/HEAD/catalog/fairy.json"
     const val DESCRIPTION = "พากย์ไทยจาก FairyAnime"
 
     @Volatile private var series: List<SeriesDetail> = emptyList()
 
-    fun isFairy(id: Int) = id >= BASE
+    fun isFairy(id: Int) = id in BASE until HdrCatalog.BASE
     fun all(): List<SeriesDetail> = series
     fun detail(id: Int): SeriesDetail? = series.firstOrNull { it.id == id }
     fun idForSlug(slug: String): Int? = series.firstOrNull { it.slug == slug }?.id

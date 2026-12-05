@@ -10,6 +10,7 @@ import local.animeseven.container
 import local.animeseven.data.Episode
 import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
+import local.animeseven.data.HdrCatalog
 
 @UnstableApi
 class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -87,6 +88,9 @@ class PrefetchWorker(context: Context, params: WorkerParameters) : CoroutineWork
     private suspend fun episodesOf(c: AppContainer, slug: String, seriesUrl: String): List<Episode> {
         if (slug.startsWith("4hd-")) {
             return FourHdCatalog.idForSlug(slug)?.let { c.client.fourHd.series(it) }?.episodes ?: emptyList()
+        }
+        if (slug.startsWith("hdr-")) {
+            return HdrCatalog.idForSlug(slug)?.let { c.client.hdr.series(it) }?.episodes ?: emptyList()
         }
         if (slug.startsWith("fa-")) {
             return FairyCatalog.idForSlug(slug)?.let { FairyCatalog.detail(it) }?.episodes ?: emptyList()

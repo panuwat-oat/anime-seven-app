@@ -8,7 +8,7 @@ import java.util.Locale
 const val EST_BYTES_PER_EP: Long = 350L * 1024 * 1024
 
 /** Pure maths for the manual-download tray / button (no Android, unit tested). */
-/** 4hd episodes are ~45 min series episodes (~800 MB at 1080p). */
+/** 4hd / 123-hdr episodes are ~45 min series episodes (~800 MB at 1080p). */
 const val EST_BYTES_PER_EP_4HD: Long = 800L * 1024 * 1024
 
 object DownloadBudget {
@@ -21,7 +21,7 @@ object DownloadBudget {
     fun perEp(slug: String, statuses: Map<String, EpStatus>): Long {
         val done = statuses.filter { (k, v) -> v.state == EpState.Done && v.bytes > 0 && k.substringBeforeLast('#') == slug }.values
         if (done.isNotEmpty()) return done.sumOf { it.bytes } / done.size
-        return if (slug.startsWith("4hd-")) EST_BYTES_PER_EP_4HD else EST_BYTES_PER_EP
+        return if (slug.startsWith("4hd-") || slug.startsWith("hdr-")) EST_BYTES_PER_EP_4HD else EST_BYTES_PER_EP
     }
 
     /**

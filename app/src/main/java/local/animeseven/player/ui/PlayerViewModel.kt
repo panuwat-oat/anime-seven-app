@@ -35,6 +35,7 @@ import local.animeseven.data.ErrorKind
 import local.animeseven.data.SeriesDetail
 import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
+import local.animeseven.data.HdrCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.player.YouTubePlayer
 import android.util.Log
@@ -102,6 +103,8 @@ data class UiState(
     val outroSkip: Double = 0.0,
     val pill: Pill? = null,
     val upNext: UpNext? = null,
+    /** 123-hdr: server labels of the episode (dub / sub); the switch is offered with 2 or more. The playing one is [langLabel]. */
+    val hdrServers: List<String> = emptyList(),
     /** Audio renditions of the current stream; the player only offers a choice when there is more than one. */
     val audioTracks: List<AudioOption> = emptyList(),
     /** Distinct video heights of the current stream, highest first; the quality picker needs more than one. */
@@ -134,8 +137,9 @@ class PlayerViewModel(
 
     val isYoutube = YtCatalog.isYt(seriesId)
     val isFourHd = FourHdCatalog.isFourHd(seriesId)
+    val isHdr = HdrCatalog.isHdr(seriesId)
     val isFairy = FairyCatalog.isFairy(seriesId)
-    /** 4hd segments are cached by path (see [local.animeseven.player.CacheKeys]), so prefetched episodes play from disk too. */
+    /** 4hd / 123-hdr segments are cached by path (see [local.animeseven.player.CacheKeys]), so prefetched episodes play from disk too. */
     val player: Player = when {
         isYoutube -> YouTubePlayer(app)
         else -> PlayerFactory.create(app, container.okHttp, container.mediaCache)
@@ -162,6 +166,9 @@ class PlayerViewModel(
     private var bufferingSince = 0L
     private var slowHintShown = false
     private var slowHintPillId = 0L
+
+    /** Position to continue at after a 123-hdr dub / sub switch (consumed by the next [load]). */
+    private var forceStartSec: Double? = null
 
     private var prefetchEp: Int? = null
     private var prefetchJob: Deferred<VideoSource?>? = null
@@ -238,7 +245,7 @@ class PlayerViewModel(
             it.copy(
                 phase = Phase.Loading, loadStep = 0, ep = ep, errorText = "", pill = null,
                 posSec = 0.0, durSec = 0.0, bufferedSec = 0.0, playing = false, buffering = false,
-                startLabel = "", quality = QualityChoice.Best, videoHeights = emptyList(), videoHeight = 0,
+                startLabel = "", quality = QualityChoice.Best, videoHeights = emptyList(), videoHeight = 0, hdrServers = emptyList(),
             )
         }
         resetQuality()
@@ -258,7 +265,7 @@ class PlayerViewModel(
                 // resume / skip values (userscript startEp)
                 val prev = history.history.value[slug]?.takeIf { !it.deleted }
                 val sameEp = prev != null && prev.ep == ep
-                val resume = if (sameEp && !prev.done) prev.pos else 0.0
+                val resume = forceStartSec.also { forceStartSec = null } ?: if (sameEp && !prev.done) prev.pos else 0.0
                 // a compilation is one long clip: nothing to auto-skip
                 val st = skipTimesOf(episode)
                 val introStart = introStartOf(episode)
@@ -272,7 +279,7 @@ class PlayerViewModel(
                         "seriesUrl" to JsonPrimitive(
                             when {
                                 isYoutube -> s.episodes.first().url
-                                isFourHd -> s.pageUrl
+                                isFourHd || isHdr -> s.pageUrl
                                 isFairy -> s.episodes.first().url
                                 else -> "https://www.anime-seven.com/${s.id}/"
                             },
@@ -288,8 +295,9 @@ class PlayerViewModel(
                 )
                 val titleParts = splitTitle(s.title)
                 val subtitle = listOf(
-                    if (isYoutube || isFourHd || isFairy) episode.label else titleParts.second,
-                    if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
+                    if (isYoutube || isFourHd || isHdr || isFairy) episode.label else titleParts.second,
+                    // 123-hdr: dub or sub is known only once a server is resolved (added below)
+                    if (isHdr) "" else if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
                 ).filter { it.isNotBlank() }.joinToString(" · ")
                 val startSec = if (resume > st.introEnd) resume else 0.0
                 val label = when {
@@ -302,7 +310,7 @@ class PlayerViewModel(
                     it.copy(
                         loadStep = 1, epLabel = episode.label, seriesTitle = if (isYoutube || isFairy) s.title else titleParts.first, subtitle = subtitle, episodes = eps, prevEp = prevN, nextEp = nextN,
                         fullTitle = s.title, seriesPoster = s.posterUrl,
-                        langLabel = if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
+                        langLabel = if (isHdr) "" else if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
                         sourceLabel = sourceName(feedSourceOf(seriesId), s.channel.takeIf { c -> c.isNotBlank() }),
                         pageUrl = episode.url, introStart = introStart, introEnd = st.introEnd, outroSkip = st.outroSkip, startLabel = label,
                     )
@@ -313,6 +321,11 @@ class PlayerViewModel(
                     else -> takePrefetch(ep) ?: sourceFor(ep, episode)
                 }
                 _ui.update { it.copy(loadStep = 2) }
+                // 123-hdr: the server that was resolved decides dub / sub
+                src?.audioLabel?.takeIf { it.isNotBlank() }?.let { lang ->
+                    _ui.update { it.copy(subtitle = listOf(it.subtitle, lang).filter { p -> p.isNotBlank() }.joinToString(" · "), langLabel = lang) }
+                }
+                if (isHdr && src != null) _ui.update { it.copy(hdrServers = src.serverLabels) }
                 // the picture that came with the video link becomes this episode's card picture (local only)
                 src?.posterUrl?.takeIf { it.isNotBlank() }?.let { container.epThumbs.put(slug, ep, it) }
 
@@ -325,6 +338,7 @@ class PlayerViewModel(
                     // fairy: playId is always 0, so key on the episode url too
                     val key = when {
                         isFourHd -> "4hd-" + episode.url
+                        isHdr -> "hdr-" + episode.url
                         isFairy -> "fa-" + episode.url
                         else -> episode.playId.toString()
                     }
@@ -340,6 +354,8 @@ class PlayerViewModel(
                 fail(
                     if (isFairy && e.kind != ErrorKind.Network) {
                         FAIRY_GONE
+                    } else if (isHdr && (e.kind == ErrorKind.NotFound || e.kind == ErrorKind.Parse)) {
+                        "หาลิงก์ตัวเล่นจาก 123-HD ไม่เจอ (เว็บอาจเปลี่ยน)"
                     } else if (isFourHd && (e.kind == ErrorKind.NotFound || e.kind == ErrorKind.Parse)) {
                         "หาลิงก์ตัวเล่นจาก 4hd.me ไม่เจอ (เว็บอาจเปลี่ยน หรือตอนนี้ยังไม่มีพากย์ไทย)"
                     } else when (e.kind) {
@@ -416,6 +432,7 @@ class PlayerViewModel(
     private suspend fun resolveSource(episode: Episode): VideoSource =
         when {
             isFourHd -> client.fourHd.resolve(episode.url)
+            isHdr -> client.hdr.resolve(episode.url, container.hdrServer.get(slug))
             isFairy -> client.fairy.resolve(episode.url)
             else -> client.videoSource(episode.playId)
         }
@@ -425,6 +442,18 @@ class PlayerViewModel(
             val f = g.getTrackFormat(0)
             AudioOption(audioMenuLabel(f.label, f.language, i), f.language, g.isSelected)
         }
+
+    /** 123-hdr dub / sub switch: remember [label] for the series, re-resolve this episode on it and continue at the same position. */
+    fun setHdrServer(label: String) {
+        if (!isHdr || label == _ui.value.langLabel) return
+        container.hdrServer.set(slug, label)
+        prefetchJob?.cancel()
+        prefetchEp = null
+        prefetchJob = null
+        val at = posSec()
+        forceStartSec = if (at > 1.0) at else null
+        load(_ui.value.ep)
+    }
 
     /** Pick the [index]-th audio rendition; its language is kept as the preference for the next episodes. */
     fun setAudio(index: Int) {

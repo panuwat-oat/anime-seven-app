@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 import local.animeseven.container
 import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
+import local.animeseven.data.HdrCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.download.DownloadBudget
 import local.animeseven.download.Downloads
@@ -133,10 +134,10 @@ fun DownloadsScreen(onOpenSeries: (Int) -> Unit, onBack: (() -> Unit)? = null, o
                 val rec: Record? = history[slug]?.takeIf { !it.deleted }
                 val all = list.map { it.third }
                 val seriesId = all.firstOrNull { it.seriesId > 0 }?.seriesId ?: seriesIdOf(rec?.seriesUrl)
-                    ?: YtCatalog.idForSlug(slug) ?: FourHdCatalog.idForSlug(slug) ?: FairyCatalog.idForSlug(slug)
+                    ?: YtCatalog.idForSlug(slug) ?: FourHdCatalog.idForSlug(slug) ?: HdrCatalog.idForSlug(slug) ?: FairyCatalog.idForSlug(slug)
                 // automatic downloads carry no poster: take it from the catalog / the cached series page
                 val poster = all.firstOrNull { it.poster.isNotEmpty() }?.poster
-                    ?: seriesId?.let { id -> (YtCatalog.detail(id) ?: FairyCatalog.detail(id) ?: FourHdCatalog.detail(id) ?: SeriesCache.peek(id))?.posterUrl }.orEmpty()
+                    ?: seriesId?.let { id -> (YtCatalog.detail(id) ?: FairyCatalog.detail(id) ?: FourHdCatalog.detail(id) ?: HdrCatalog.detail(id) ?: SeriesCache.peek(id))?.posterUrl }.orEmpty()
                 Held(
                     slug = slug,
                     title = all.firstOrNull { it.seriesTitle.isNotEmpty() }?.seriesTitle ?: rec?.title ?: slug,

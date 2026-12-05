@@ -286,7 +286,7 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
         when {
             detail.youtube -> "${detail.seasons.size} ภาค"
             detail.fourHd -> if (detail.seasons.isNotEmpty()) "${detail.seasons.size} ซีซั่น" else ""
-            detail.fairy -> ""
+            detail.fairy || detail.hdr -> ""
             else -> if (detail.finished) "จบแล้ว" else "ยังไม่จบ"
         },
         eps.size, watched.size,

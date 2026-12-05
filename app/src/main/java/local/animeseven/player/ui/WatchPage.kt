@@ -346,7 +346,15 @@ internal fun WatchPage(ui: UiState, vm: PlayerViewModel, onOpenSeries: () -> Uni
                             RateMenuItems(ui, vm) { rateOpen = false }
                         }
                     }
-                    if (ui.audioTracks.size >= 2) {
+                    if (ui.hdrServers.size >= 2) {
+                        var audioOpen by remember { mutableStateOf(false) }
+                        Box {
+                            WatchChip(Icons.Rounded.Audiotrack, ui.langLabel.ifBlank { ui.hdrServers.first() }) { audioOpen = true }
+                            DropdownMenu(audioOpen, { audioOpen = false }, containerColor = surface3) {
+                                HdrServerMenuItems(ui, vm) { audioOpen = false }
+                            }
+                        }
+                    } else if (ui.audioTracks.size >= 2) {
                         var audioOpen by remember { mutableStateOf(false) }
                         val cur = ui.audioTracks.firstOrNull { it.selected }
                         Box {

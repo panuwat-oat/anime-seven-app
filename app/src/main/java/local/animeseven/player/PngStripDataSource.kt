@@ -6,12 +6,18 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import local.animeseven.data.HdrParsers
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 
 private const val TS_PACKET = 188
 private const val TS_SYNC_RUN = 6
 private const val MAX_HEAD_BYTES = 1024 * 1024
 private val SEGMENT_PATH = Regex("""/s/[^/]+\.webp$""")
+private val HDR_SEGMENT_PATH = Regex("""/file/hls\d+/.+\.webp$""")
+
+/** Whether [path] (no query) is an HLS segment with a fake image header: anime-seven `/s/<x>.webp` or 123-hdr `/file/hls<N>/…webp`. */
+fun isStrippedSegmentPath(path: String): Boolean = SEGMENT_PATH.containsMatchIn(path) || HDR_SEGMENT_PATH.containsMatchIn(path)
 
 /**
  * Returns the first offset in [bytes] (looking only at the first [len] bytes) where 6 consecutive
@@ -35,8 +41,9 @@ fun findTsStart(bytes: ByteArray, len: Int, from: Int = 0): Int {
 }
 
 /**
- * Wraps a DataSource; for HLS segment URLs (`/s/<x>.webp`) strips the fake PNG header glued in
- * front of the MPEG-TS payload. Everything else passes straight through.
+ * Wraps a DataSource; for HLS segment URLs (`/s/<x>.webp`, 123-hdr `/file/hls<N>/….webp`) strips the fake
+ * image header glued in front of the MPEG-TS payload. The malformed 24playerhd master playlist (123-hdr) is
+ * rewritten into a clean one. Everything else passes straight through.
  */
 @UnstableApi
 class PngStripDataSource(private val upstream: DataSource) : DataSource {
@@ -51,6 +58,8 @@ class PngStripDataSource(private val upstream: DataSource) : DataSource {
     private var head: ByteArray = ByteArray(0)
     private var headPos = 0
     private var headEnd = 0
+    private var rewritten: ByteArray? = null
+    private var rewrittenPos = 0
 
     override fun addTransferListener(transferListener: TransferListener) {
         upstream.addTransferListener(transferListener)
@@ -59,7 +68,8 @@ class PngStripDataSource(private val upstream: DataSource) : DataSource {
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
         val path = dataSpec.uri.path ?: ""
-        stripping = SEGMENT_PATH.containsMatchIn(path)
+        if (HdrParsers.isMasterPath(path)) return openCleanMaster(dataSpec)
+        stripping = isStrippedSegmentPath(path)
         if (!stripping) {
             opened = true
             return upstream.open(dataSpec)
@@ -80,6 +90,31 @@ class PngStripDataSource(private val upstream: DataSource) : DataSource {
             throw e
         }
         return C.LENGTH_UNSET.toLong()
+    }
+
+    /** 123-hdr master: read it whole, keep only its clean variants (absolute urls) and serve that text. */
+    private fun openCleanMaster(dataSpec: DataSpec): Long {
+        upstream.open(dataSpec.buildUpon().setPosition(0).setLength(C.LENGTH_UNSET.toLong()).build())
+        opened = true
+        try {
+            val raw = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (raw.size() < MAX_HEAD_BYTES) {
+                val n = upstream.read(buf, 0, buf.size)
+                if (n == C.RESULT_END_OF_INPUT) break
+                raw.write(buf, 0, n)
+            }
+            val base = dataSpec.uri.toString()
+            val clean = HdrParsers.sanitizeMaster(raw.toString(Charsets.UTF_8.name()), base)
+                ?: throw IOException("No variants in 123-hdr master")
+            val bytes = clean.toByteArray(Charsets.UTF_8)
+            rewritten = bytes
+            rewrittenPos = minOf(dataSpec.position, bytes.size.toLong()).toInt()
+            return (bytes.size - rewrittenPos).toLong()
+        } catch (e: Throwable) {
+            close()
+            throw e
+        }
     }
 
     private fun fillHead() {
@@ -104,6 +139,13 @@ class PngStripDataSource(private val upstream: DataSource) : DataSource {
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
+        rewritten?.let { b ->
+            if (rewrittenPos >= b.size) return C.RESULT_END_OF_INPUT
+            val n = minOf(length, b.size - rewrittenPos)
+            System.arraycopy(b, rewrittenPos, buffer, offset, n)
+            rewrittenPos += n
+            return n
+        }
         if (!stripping) return upstream.read(buffer, offset, length)
         if (headPos < headEnd) {
             val n = minOf(length, headEnd - headPos)
@@ -128,6 +170,8 @@ class PngStripDataSource(private val upstream: DataSource) : DataSource {
             head = ByteArray(0)
             headPos = 0
             headEnd = 0
+            rewritten = null
+            rewrittenPos = 0
             uri = null
         }
     }

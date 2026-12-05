@@ -2,6 +2,7 @@ package local.animeseven.ui.home
 
 import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
+import local.animeseven.data.HdrCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.download.EpState
 import local.animeseven.download.EpStatus
@@ -30,13 +31,14 @@ enum class HomeFilter(val label: String) {
     }
 }
 
-enum class FeedSource { AnimeSeven, YouTube, Fairy, FourHd }
+enum class FeedSource { AnimeSeven, YouTube, Fairy, FourHd, Hdr }
 
 fun feedSourceOf(seriesId: Int?): FeedSource = when {
     seriesId == null -> FeedSource.AnimeSeven
     YtCatalog.isYt(seriesId) -> FeedSource.YouTube
     FairyCatalog.isFairy(seriesId) -> FeedSource.Fairy
     FourHdCatalog.isFourHd(seriesId) -> FeedSource.FourHd
+    HdrCatalog.isHdr(seriesId) -> FeedSource.Hdr
     else -> FeedSource.AnimeSeven
 }
 
@@ -46,6 +48,7 @@ fun sourceName(src: FeedSource, channel: String? = null): String = when (src) {
     FeedSource.YouTube -> if (channel.isNullOrBlank()) "YouTube" else "YouTube · $channel"
     FeedSource.Fairy -> "FairyAnime"
     FeedSource.FourHd -> "4hd.me"
+    FeedSource.Hdr -> "123-HD"
 }
 
 enum class FeedKind {
@@ -93,7 +96,7 @@ fun downloadIndex(statuses: Map<String, EpStatus>): DownloadIndex {
  * A series that is in the history is shown once, as its history card.
  *
  * - All: history, then the web's latest. Continue: history only.
- * - ThaiDub: YouTube + FairyAnime series (history ones first). Western: 4hd series.
+ * - ThaiDub: YouTube + FairyAnime series (history ones first). Western: 4hd + 123-HD series.
  * - Downloaded: any series (history, catalog or web) with at least one finished download.
  * - History cards with new episodes ([HistoryRef.newCount] > 0) come first, keeping their relative order;
  *   cards marked finished come last of everything (after the web's latest), whatever the filter.
@@ -118,7 +121,7 @@ fun buildFeed(
         HomeFilter.All -> hist + webRefs + fin
         HomeFilter.Continue -> hist + fin
         HomeFilter.ThaiDub -> (hist + cat + fin).filter { it.source == FeedSource.YouTube || it.source == FeedSource.Fairy }
-        HomeFilter.Western -> (hist + cat + fin).filter { it.source == FeedSource.FourHd }
+        HomeFilter.Western -> (hist + cat + fin).filter { it.source == FeedSource.FourHd || it.source == FeedSource.Hdr }
         HomeFilter.Downloaded -> (hist + cat + webRefs + fin).filter { downloads.countFor(it.slug, it.seriesId) > 0 }
     }
 }
@@ -188,7 +191,7 @@ fun latestEpBadge(rangeText: String): String? =
 
 /** Series a history record belongs to (anime-seven page url, else a catalog slug). */
 fun historySeriesId(slug: String, seriesUrl: String?): Int? =
-    seriesIdOf(seriesUrl) ?: YtCatalog.idForSlug(slug) ?: FourHdCatalog.idForSlug(slug) ?: FairyCatalog.idForSlug(slug)
+    seriesIdOf(seriesUrl) ?: YtCatalog.idForSlug(slug) ?: FourHdCatalog.idForSlug(slug) ?: HdrCatalog.idForSlug(slug) ?: FairyCatalog.idForSlug(slug)
 
 /** Line under the series page title: "<source> · dub/sub · status · N ตอน · ดูแล้ว M" (watched left out when 0). */
 fun seriesSubline(source: String, lang: String, extra: String, total: Int, watched: Int): String =
