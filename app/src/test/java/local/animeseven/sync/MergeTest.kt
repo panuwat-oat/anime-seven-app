@@ -95,6 +95,15 @@ class MergeTest {
         assertEquals(99L, u["s"]!!.updated)
     }
 
+    @Test fun updateRecordUnchangedKeepsUpdated() {
+        val a = updateRecord(emptyMap(), "s", mapOf("ep" to num(3), "pos" to num(10.0)), 5)
+        val b = updateRecord(a, "s", mapOf("ep" to num(3), "pos" to num(10.0)), 99)
+        assertEquals(a, b)
+        assertEquals(5L, b["s"]!!.updated)
+        val c = updateRecord(b, "s", mapOf("pos" to num(11.0)), 100)
+        assertEquals(100L, c["s"]!!.updated)
+    }
+
     @Test fun resumeTargetCases() {
         val finished = Record(j("""{"ep":5,"url":"u5","pos":100,"done":true,"nextUrl":"u6"}"""))
         assertEquals(ResumeTarget(6, "u6", 0.0), resumeTarget(finished))

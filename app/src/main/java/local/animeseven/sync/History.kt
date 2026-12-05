@@ -135,6 +135,8 @@ fun updateRecord(h: Map<String, Record>, slug: String, patch: Map<String, JsonEl
             old?.skip?.let { put("skip", it) }
         }
     base.putAll(patch)
+    // A save that changes nothing must not get a fresh `updated`, or it wins the merge over newer remote progress.
+    if (old != null && !old.deleted && JsonObject(base - "updated") == JsonObject(old.json - "updated")) return h
     base["updated"] = JsonPrimitive(now)
     return h + (slug to Record(JsonObject(base)))
 }
