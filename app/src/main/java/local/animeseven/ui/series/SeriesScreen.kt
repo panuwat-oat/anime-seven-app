@@ -134,10 +134,16 @@ fun SeriesPane(
     modifier: Modifier = Modifier,
     /** Opens the downloads screen (offered when the download tray says "พื้นที่ไม่พอ"); null = not offered. */
     onOpenDownloads: (() -> Unit)? = null,
+    /** The user opened this page on purpose: clears the series' new-episode badge. False for the pane picked automatically. */
+    acknowledge: Boolean = true,
 ) {
     val c = LocalContext.current.container
     val vm: SeriesViewModel = viewModel(key = "series-$seriesId") { SeriesViewModel(c, seriesId) }
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val readyDetail = (ui as? SeriesViewModel.Ui.Ready)?.detail
+    androidx.compose.runtime.LaunchedEffect(readyDetail, acknowledge) {
+        if (acknowledge && readyDetail != null) vm.acknowledgeNewEpisodes(readyDetail)
+    }
     Box(modifier.fillMaxSize().background(bg)) {
         when (val s = ui) {
             is SeriesViewModel.Ui.Ready -> SeriesContent(s.detail, inline, onBack, onOpenDownloads)

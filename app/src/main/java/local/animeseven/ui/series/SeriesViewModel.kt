@@ -27,8 +27,11 @@ class SeriesViewModel(private val c: AppContainer, private val id: Int) : ViewMo
         load()
     }
 
-    /** Opening the series page clears its new-episode badge (baseline = latest episode). */
-    private fun acknowledgeNewEpisodes(d: SeriesDetail) {
+    /**
+     * Opening the series page clears its new-episode badge (baseline = latest episode). Called by [SeriesPane] only when the
+     * user opened the page on purpose (not for the pane the unfolded home shows on its own).
+     */
+    fun acknowledgeNewEpisodes(d: SeriesDetail) {
         val latest = d.episodes.maxOfOrNull { it.ep } ?: return
         val slugs = c.history.history.value.filter { (slug, r) -> !r.deleted && historySeriesId(slug, r.seriesUrl) == id }.keys
         if (slugs.isNotEmpty()) c.newEps.acknowledge(slugs, latest)
@@ -41,7 +44,6 @@ class SeriesViewModel(private val c: AppContainer, private val id: Int) : ViewMo
             try {
                 val d = SeriesCache.fetch(c.client, id)
                 _ui.value = Ui.Ready(d)
-                acknowledgeNewEpisodes(d)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

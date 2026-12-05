@@ -238,7 +238,7 @@ fun HomeScreen(
                 val id = selected.seriesId
                 if (id != null) {
                     androidx.compose.runtime.key(id) {
-                        SeriesPane(id, inline = true, onBack = null, modifier = Modifier.weight(1f))
+                        SeriesPane(id, inline = true, onBack = null, modifier = Modifier.weight(1f), acknowledge = selectedSlug == selected.slug)
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxHeight())
@@ -330,6 +330,9 @@ fun HomeScreen(
         if (finishUndo != null) lastUndo.value = finishUndo
         val enter = fadeIn(tween(Motion.Medium, easing = Motion.Enter)) + slideInVertically(tween(Motion.Medium, easing = Motion.Enter)) { if (reduced) 0 else toastPx }
         val exit = fadeOut(tween(Motion.Fast, easing = Motion.Exit)) + slideOutVertically(tween(Motion.Fast, easing = Motion.Exit)) { if (reduced) 0 else toastPx }
+        val busy = sync is SyncState.Error || finishUndo != null || newToast != null
+        androidx.compose.runtime.SideEffect { HomeToasts.busy.value = busy }
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { HomeToasts.busy.value = false } }
         Column(Modifier.align(Alignment.BottomCenter)) {
             AnimatedVisibility(visible = sync is SyncState.Error, enter = enter, exit = exit) {
                 SyncToast(onRetry = vm::pull, modifier = Modifier.padding(16.dp))
@@ -486,7 +489,7 @@ private fun NewEpToastView(t: NewEpToast, onGo: () -> Unit, onClose: () -> Unit,
     ) {
         Icon(Icons.Filled.NewReleases, null, Modifier.size(20.dp), tint = accent)
         Column(Modifier.weight(1f)) {
-            Text(t.title, color = text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(t.title, color = text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(t.line, color = text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         AppButton("ดูเลย", onGo, Modifier.height(40.dp))
@@ -751,4 +754,9 @@ private fun EmptyState(onSearch: () -> Unit, onSettings: () -> Unit) {
         AppButton("ค้นหาเรื่อง", onSearch, Modifier.fillMaxWidth().padding(top = 12.dp), icon = Icons.Outlined.Search)
         AppButton("เชื่อมซิงก์ประวัติ", onSettings, Modifier.fillMaxWidth(), icon = Icons.Outlined.CloudDone, style = ButtonStyle.Ghost)
     }
+}
+
+/** True while the home screen shows one of its own floating pills, so the app-wide update pill stays out of the way. */
+object HomeToasts {
+    val busy = kotlinx.coroutines.flow.MutableStateFlow(false)
 }
