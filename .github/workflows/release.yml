@@ -62,7 +62,8 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANIME_SEVEN_KEY_PASSWORD }}
         run: |
           [ -n "$KEYSTORE_B64" ] || { echo "secret ANDROID_KEYSTORE_B64 is not set"; exit 1; }
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          # keep base64 characters only: a secret piped from Windows PowerShell 5.1 carries a BOM and CRLF
+          printf '%s' "$KEYSTORE_B64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > "$RUNNER_TEMP/release.jks"
           mkdir -p ~/.gradle
           {
             echo "ANIME_SEVEN_STORE_FILE=$RUNNER_TEMP/release.jks"
