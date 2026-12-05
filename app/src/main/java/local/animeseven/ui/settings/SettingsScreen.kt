@@ -27,7 +27,10 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -81,7 +84,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
+fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {}) {
     val c = LocalContext.current.container
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val sync by c.gist.state.collectAsStateWithLifecycle()
@@ -94,6 +97,8 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
     LaunchedEffect(Unit) { c.prefetchStatus.refreshTotal() }
     var showConnect by remember { mutableStateOf(false) }
     var showClear by remember { mutableStateOf(false) }
+    var showClearStats by remember { mutableStateOf(false) }
+    val collecting by c.stats.collecting.collectAsStateWithLifecycle()
 
     val connected = sync !is SyncState.Off
     val liveCount = history.values.count { !it.deleted }
@@ -141,6 +146,32 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
                             }
                         }
                     },
+                )
+            }
+
+            GroupTitle("ข้อมูลของฉัน")
+            Group {
+                Cell(
+                    icon = Icons.Outlined.Insights,
+                    title = "สถิติของฉัน",
+                    subtitle = "เวลาดู · แนวที่ชอบ · พฤติกรรม · คำค้นหา",
+                    onClick = onOpenStats,
+                    trailing = { Chevron() },
+                )
+                Cell(
+                    icon = Icons.Outlined.BarChart,
+                    title = "เก็บสถิติการดู",
+                    subtitle = "ซิงก์กับเครื่องอื่นผ่าน gist · เก็บแค่ในบัญชีของคุณ",
+                    onClick = { c.stats.setCollecting(!collecting) },
+                    trailing = { AppSwitch(collecting) { c.stats.setCollecting(it) } },
+                )
+                Cell(
+                    icon = Icons.Outlined.Delete,
+                    iconTint = err,
+                    title = "ลบสถิติทั้งหมด",
+                    titleColor = err,
+                    subtitle = "ประวัติการดูยังอยู่ ลบแค่สถิติ",
+                    onClick = { showClearStats = true },
                 )
             }
 
@@ -225,6 +256,22 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}) {
 
     if (showConnect) ConnectSheet(onDismiss = { showConnect = false })
 
+    if (showClearStats) {
+        AlertDialog(
+            onDismissRequest = { showClearStats = false },
+            containerColor = surface2,
+            title = { Text("ลบสถิติทั้งหมด?", color = text, fontWeight = FontWeight.Bold) },
+            text = { Text("ประวัติการดูยังอยู่ ลบแค่สถิติ ทุกเครื่องที่ซิงก์", color = text2, fontSize = 14.sp) },
+            confirmButton = {
+                TextButton({
+                    c.stats.clearAll()
+                    showClearStats = false
+                }) { Text("ลบ", color = err, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { TextButton({ showClearStats = false }) { Text("ยกเลิก", color = text2) } },
+        )
+    }
+
     if (showClear) {
         AlertDialog(
             onDismissRequest = { showClear = false },
@@ -280,6 +327,7 @@ internal fun Cell(
     title: String,
     subtitle: String,
     iconTint: Color = text2,
+    titleColor: Color = text,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
@@ -293,7 +341,7 @@ internal fun Cell(
     ) {
         Icon(icon, null, Modifier.size(22.dp), tint = if (enabled) iconTint else text3)
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (enabled) text else text3, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(title, color = if (enabled) titleColor else text3, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(subtitle, color = text3, fontSize = 12.sp)
         }
         trailing()
