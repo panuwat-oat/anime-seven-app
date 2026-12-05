@@ -69,6 +69,7 @@ import local.animeseven.ui.home.HomeScreen
 import local.animeseven.ui.search.SearchScreen
 import local.animeseven.ui.series.SeriesPane
 import local.animeseven.ui.settings.SettingsScreen
+import local.animeseven.ui.stats.StatsScreen
 import local.animeseven.ui.theme.AnimeSevenTheme
 import local.animeseven.ui.theme.accent
 import local.animeseven.ui.theme.accentSoft
@@ -80,6 +81,7 @@ import local.animeseven.ui.theme.text3
 import local.animeseven.update.UpdateChecker
 import local.animeseven.update.UpdatePrompt
 import local.animeseven.update.UpdateToast
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import local.animeseven.download.EpState
@@ -89,6 +91,7 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 
 private const val SERIES_ROUTE = "series/{id}"
 private const val DOWNLOADS_ROUTE = "downloads"
+private const val STATS_ROUTE = "stats"
 
 private val tabs = listOf(
     Tab("home", "หน้าแรก", Icons.Outlined.Home),
@@ -150,6 +153,18 @@ class MainActivity : ComponentActivity() {
                 UpdateToast()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // stats: bring in the events of the other devices (own gist, own mutex; never blocks the UI)
+        container.scope.launch { container.eventSync.pull() }
+    }
+
+    override fun onStop() {
+        container.stats.flush()
+        container.eventSync.schedulePush(true)
+        super.onStop()
     }
 
     override fun onResume() {
@@ -253,7 +268,8 @@ private fun AppRoot(pendingSeries: Int?, onPendingConsumed: () -> Unit) {
                 )
             }
             composable("search") { SearchScreen(onOpenSeries = { nav.navigate("series/$it") }, onBack = { nav.goTab("home") }) }
-            composable("settings") { SettingsScreen(onOpenDownloads = { nav.navigate(DOWNLOADS_ROUTE) }) }
+            composable("settings") { SettingsScreen(onOpenDownloads = { nav.navigate(DOWNLOADS_ROUTE) }, onOpenStats = { nav.navigate(STATS_ROUTE) }) }
+            composable(STATS_ROUTE) { StatsScreen(onBack = { nav.popBackStack() }, onOpenSeries = { nav.navigate("series/$it") }) }
             composable(DOWNLOADS_ROUTE) {
                 DownloadsScreen(onOpenSeries = { nav.navigate("series/$it") }, onOpenSettings = { nav.goTab("settings") })
             }

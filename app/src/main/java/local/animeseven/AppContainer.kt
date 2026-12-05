@@ -7,6 +7,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.SimpleCache
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +28,12 @@ import local.animeseven.download.PinStore
 import local.animeseven.download.PinnedLruEvictor
 import local.animeseven.download.Prefetch
 import local.animeseven.download.PrefetchStatus
+import local.animeseven.stats.AniListHttp
+import local.animeseven.stats.GenreStore
+import local.animeseven.stats.StatsStore
+import local.animeseven.sync.EventSync
 import local.animeseven.sync.GistSync
+import local.animeseven.sync.OkHttpGitHubApi
 import local.animeseven.sync.HistoryStore
 import local.animeseven.sync.SecretStore
 import java.io.File
@@ -51,6 +62,24 @@ class AppContainer(val app: Application) {
     val gist = GistSync(history, secrets, okHttp, scope)
     val prefs = AppPrefs(app)
 
+    /** Raw viewing log (filesDir/events/YYYY-MM.jsonl), its own secret gist, and the AniList genre cache. All device-local except the gist. */
+    val stats = StatsStore(File(app.filesDir, "events"), File(app.filesDir, "stats-state.json"))
+    val eventSync = EventSync(
+        stats, OkHttpGitHubApi(okHttp) { secrets.token },
+        token = { secrets.token }, gistId = { secrets.eventsGistId }, setGistId = { secrets.eventsGistId = it }, scope = scope,
+    )
+    val genres = GenreStore(
+        File(app.filesDir, "genres-cache.json"),
+        AniListHttp { json ->
+            withContext(Dispatchers.IO) {
+                val req = Request.Builder().url("https://graphql.anilist.co")
+                    .header("Accept", "application/json")
+                    .post(json.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+                okHttp.newCall(req).execute().use { it.code to it.body?.string().orEmpty() }
+            }
+        },
+    )
+
     /** New-episode bookkeeping (device-local, never synced). */
     val newEps by lazy { local.animeseven.ui.home.NewEpisodeStore(app) }
 
@@ -75,6 +104,13 @@ class AppContainer(val app: Application) {
     }
 
     init {
+        stats.onChange = { now -> eventSync.schedulePush(now) }
+        scope.launch {
+            while (true) {
+                delay(10_000)
+                stats.flush()
+            }
+        }
         YtCatalog.init(app, okHttp, scope)
         FourHdCatalog.init(app, okHttp, scope)
         FairyCatalog.init(app, okHttp, scope)

@@ -189,6 +189,7 @@ fun HomeScreen(
     val onToggleFinished: (Entry) -> Unit = { e ->
         val to = !e.record.finished
         c.history.update(e.slug, mapOf("finished" to JsonPrimitive(to)))
+        c.stats.finishSeries(e.slug, to)
         finishUndo = if (to) e.slug to splitTitle(e.record.title ?: e.slug).first else null
     }
     LaunchedEffect(finishUndo) {
@@ -341,6 +342,7 @@ fun HomeScreen(
                 lastUndo.value?.let { (slug, title) ->
                     FinishedToast(title, onUndo = {
                         c.history.update(slug, mapOf("finished" to JsonPrimitive(false)))
+                        c.stats.finishSeries(slug, false)
                         finishUndo = null
                     }, modifier = Modifier.padding(16.dp))
                 }

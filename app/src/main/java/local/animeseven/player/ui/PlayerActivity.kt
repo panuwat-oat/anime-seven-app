@@ -206,6 +206,8 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         vm.onLeave()
+        container.stats.flush()
+        container.eventSync.schedulePush(true)
         super.onStop()
     }
 

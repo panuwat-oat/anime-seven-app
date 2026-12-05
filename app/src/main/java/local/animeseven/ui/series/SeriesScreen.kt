@@ -142,7 +142,10 @@ fun SeriesPane(
     val ui by vm.ui.collectAsStateWithLifecycle()
     val readyDetail = (ui as? SeriesViewModel.Ui.Ready)?.detail
     androidx.compose.runtime.LaunchedEffect(readyDetail, acknowledge) {
-        if (acknowledge && readyDetail != null) vm.acknowledgeNewEpisodes(readyDetail)
+        if (acknowledge && readyDetail != null) {
+            vm.acknowledgeNewEpisodes(readyDetail)
+            vm.noteOpened(readyDetail)
+        }
     }
     Box(modifier.fillMaxSize().background(bg)) {
         when (val s = ui) {

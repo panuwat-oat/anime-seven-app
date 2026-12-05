@@ -27,6 +27,18 @@ class SeriesViewModel(private val c: AppContainer, private val id: Int) : ViewMo
         load()
     }
 
+    private var openLogged = false
+
+    /** Stats `open_series`: once per page, when the user opened it on purpose (not for the auto-shown pane). */
+    fun noteOpened(d: SeriesDetail) {
+        if (openLogged || d.slug.isEmpty()) return
+        openLogged = true
+        c.stats.emit(
+            "open_series",
+            linkedMapOf("slug" to kotlinx.serialization.json.JsonPrimitive(d.slug), "title" to kotlinx.serialization.json.JsonPrimitive(d.title)),
+        )
+    }
+
     /**
      * Opening the series page clears its new-episode badge (baseline = latest episode). Called by [SeriesPane] only when the
      * user opened the page on purpose (not for the pane the unfolded home shows on its own).

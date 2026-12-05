@@ -46,7 +46,10 @@ import local.animeseven.sync.SkipTimes
 import local.animeseven.sync.num
 import local.animeseven.ui.home.feedSourceOf
 import local.animeseven.ui.home.sourceName
+import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.roundToInt
+import local.animeseven.stats.WatchAccumulator
 
 enum class Phase { Loading, Ready, Error }
 
@@ -120,6 +123,14 @@ class PlayerViewModel(
     private val history = container.history
     private val prefs = container.prefs
     private val client = container.client
+    private val stats = container.stats
+
+    /** Stats: wall-clock playing time -> `watch` events (every 60 s, and flushed on pause / episode change / leave). */
+    private val watchTime = WatchAccumulator(sink = { sec, rate ->
+        stats.emitEp("watch", slug, _ui.value.ep, mapOf("sec" to JsonPrimitive(sec), "rate" to JsonPrimitive(rate.toDouble())))
+    })
+    private var playLogged = false
+    private var endLogged = false
 
     val isYoutube = YtCatalog.isYt(seriesId)
     val isFourHd = FourHdCatalog.isFourHd(seriesId)
@@ -215,6 +226,10 @@ class PlayerViewModel(
     // ---------------------------------------------------------------- loading
 
     private fun load(ep: Int) {
+        watchTime.flush()
+        watchTime.resetTicks()
+        playLogged = false
+        endLogged = false
         loadJob?.cancel()
         cancelUpNext()
         introJob?.cancel()
@@ -480,10 +495,19 @@ class PlayerViewModel(
     }
 
     private fun tick() {
+        watchTime.tick(
+            SystemClock.elapsedRealtime(),
+            _ui.value.phase == Phase.Ready && player.isPlaying && !_ui.value.buffering && !adShowing.value,
+            _ui.value.rate,
+        )
         if (_ui.value.phase != Phase.Ready) return
         val pos = posSec()
         val dur = durSec()
         val playing = player.isPlaying
+        if (playing && !playLogged && !adShowing.value) {
+            playLogged = true
+            stats.emitEp("play", slug, _ui.value.ep, mapOf("title" to JsonPrimitive(_ui.value.fullTitle), "pos" to JsonPrimitive(floor(pos).toLong())))
+        }
         _ui.update {
             it.copy(
                 posSec = pos, durSec = dur, playing = playing,
@@ -555,11 +579,21 @@ class PlayerViewModel(
         if (pos / dur > 0.9) {
             patch["done"] = JsonPrimitive(true)
             history.markWatched(slug, _ui.value.ep)
+            if (!adShowing.value) logEpEnd((pos / dur * 100).roundToInt())
         }
         history.update(slug, patch, pushNow)
     }
 
+    /** `ep_end`: once per play, the moment the episode crosses 90 % (same moment it is marked watched) or ends. */
+    private fun logEpEnd(pct: Int) {
+        if (endLogged) return
+        endLogged = true
+        stats.emitEp("ep_end", slug, _ui.value.ep, mapOf("pct" to JsonPrimitive(pct.coerceIn(0, 100))))
+    }
+
     private fun onEnded() {
+        watchTime.flush()
+        logEpEnd(100)
         val ep = _ui.value.ep
         history.markWatched(slug, ep)
         history.update(slug, mapOf("done" to JsonPrimitive(true)), pushNow = true)
@@ -595,8 +629,20 @@ class PlayerViewModel(
                 if (f >= 1f) break
                 delay(50)
             }
+            logEdSkip(auto = true)
             switchTo(n, auto = true)
         }
+    }
+
+    /** `skip_ed`: leaving for the next episode while the ED / credits still had time left (not the real end). */
+    private fun logEdSkip(auto: Boolean) {
+        val pos = posSec()
+        val dur = durSec()
+        if (dur <= 0.0 || dur - pos <= 3.0) return
+        stats.emitEp(
+            "skip_ed", slug, _ui.value.ep,
+            mapOf("from" to JsonPrimitive(floor(pos).toLong()), "to" to JsonPrimitive(floor(dur).toLong()), "auto" to JsonPrimitive(auto)),
+        )
     }
 
     /** "ดูเครดิต": drop the countdown and keep playing to the end. */
@@ -609,6 +655,7 @@ class PlayerViewModel(
     /** "เล่นเลย" */
     fun playUpNextNow() {
         val n = _ui.value.upNext?.ep ?: return
+        logEdSkip(auto = false)
         switchTo(n, auto = true)
     }
 
@@ -632,20 +679,40 @@ class PlayerViewModel(
 
     fun togglePlay() {
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.isPlaying) {
+            watchTime.flush()
+            if (_ui.value.phase == Phase.Ready) {
+                stats.emitEp("pause", slug, _ui.value.ep, mapOf("pos" to JsonPrimitive(floor(posSec()).toLong())))
+            }
+            player.pause()
+        } else player.play()
         _ui.update { it.copy(playing = player.playWhenReady) }
     }
 
+    /** User seek (scrub, +-10 s, double tap): logged as `seek` when it jumps more than 5 s. */
     fun seekTo(sec: Double) {
+        val from = posSec()
+        val to = seekInternal(sec)
+        if (abs(to - from) > 5.0 && _ui.value.phase == Phase.Ready) {
+            stats.emitEp("seek", slug, _ui.value.ep, mapOf("from" to JsonPrimitive(floor(from).toLong()), "to" to JsonPrimitive(floor(to).toLong())))
+        }
+    }
+
+    private fun seekInternal(sec: Double): Double {
         val dur = durSec()
         val t = if (dur > 0) sec.coerceIn(0.0, dur) else sec.coerceAtLeast(0.0)
         player.seekTo((t * 1000).toLong())
         _ui.update { it.copy(posSec = t) }
+        return t
     }
 
     fun seekBy(deltaSec: Double) = seekTo(posSec() + deltaSec)
 
     fun setRate(r: Float) {
+        if (r != _ui.value.rate) {
+            watchTime.flush() // the span so far keeps the old rate
+            stats.emitEp("speed", slug, _ui.value.ep, mapOf("rate" to JsonPrimitive(r.toDouble())))
+        }
         prefs.setPlaybackRate(r)
         player.setPlaybackSpeed(r)
         _ui.update { it.copy(rate = r) }
@@ -654,7 +721,7 @@ class PlayerViewModel(
     fun onPillAction(p: Pill) {
         dismissPill(p.id)
         when (p.action) {
-            PillAction.SkipIntro -> skipIntroNow(p.target)
+            PillAction.SkipIntro -> skipIntroNow(p.target, auto = false)
             // "ดู OP": stop the countdown, leave a skip button up until the OP ends
             PillAction.KeepIntro -> {
                 introJob?.cancel()
@@ -668,7 +735,7 @@ class PlayerViewModel(
     fun skipIntroFromPill(p: Pill) {
         introJob?.cancel()
         dismissPill(p.id)
-        skipIntroNow(p.target)
+        skipIntroNow(p.target, auto = false)
     }
 
     /** OP reached: count down 5 s (the OP keeps playing), then skip it. "ดู OP" cancels. */
@@ -689,17 +756,22 @@ class PlayerViewModel(
                 _ui.update { if (it.pill?.id == id) it.copy(pill = it.pill.copy(text = "ข้าม OP ใน $left วิ")) else it }
             }
             delay(1000)
-            if (_ui.value.pill?.id == id) skipIntroNow(toSec)
+            if (_ui.value.pill?.id == id) skipIntroNow(toSec, auto = true)
         }
     }
 
     /** Jump past the OP (countdown ran out / button). No jump if playback already left the OP. */
-    private fun skipIntroNow(toSec: Double) {
-        if (posSec() >= toSec - 1) {
+    private fun skipIntroNow(toSec: Double, auto: Boolean) {
+        val from = posSec()
+        if (from >= toSec - 1) {
             _ui.update { if (it.pill?.action != null) it.copy(pill = null) else it }
             return
         }
-        seekTo(toSec)
+        stats.emitEp(
+            "skip_op", slug, _ui.value.ep,
+            mapOf("from" to JsonPrimitive(floor(from).toLong()), "to" to JsonPrimitive(floor(toSec).toLong()), "auto" to JsonPrimitive(auto)),
+        )
+        seekInternal(toSec)
         showPill("ข้าม OP → ${formatTime(toSec)}", null, 2000)
     }
 
@@ -726,11 +798,13 @@ class PlayerViewModel(
 
     /** Activity left the foreground / back pressed: persist now and stop playback. */
     fun onLeave() {
+        watchTime.flush()
         saveProgress(true)
         player.pause()
     }
 
     override fun onCleared() {
+        watchTime.flush()
         saveProgress(true)
         prefetchJob?.cancel()
         player.removeListener(listener)

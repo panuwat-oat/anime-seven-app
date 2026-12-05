@@ -104,6 +104,13 @@ class SearchViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    /** Stats `search`: Enter on the keyboard, or opening a result. The same query within 60 s is logged once. */
+    fun logSearch() {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        c.stats.logSearch(q, (state.value as? SearchState.Done)?.cards?.size ?: 0)
+    }
+
     fun retry() {
         retryTick.value = retryTick.value + 1
     }

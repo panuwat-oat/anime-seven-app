@@ -100,7 +100,7 @@ fun SearchScreen(onOpenSeries: (Int) -> Unit, onBack: () -> Unit = {}) {
                         textStyle = TextStyle(color = text, fontSize = 14.sp),
                         cursorBrush = SolidColor(accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                        keyboardActions = KeyboardActions(onSearch = { vm.logSearch(); focus.clearFocus() }),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -155,7 +155,7 @@ fun SearchScreen(onOpenSeries: (Int) -> Unit, onBack: () -> Unit = {}) {
                         }
                     }
                     items(shown, key = { it.id }) { card ->
-                        SearchRow(card, bySeries[card.id], thumbs, Modifier.animateItem()) { onOpenSeries(card.id) }
+                        SearchRow(card, bySeries[card.id], thumbs, Modifier.animateItem()) { vm.logSearch(); onOpenSeries(card.id) }
                     }
                 }
             }
