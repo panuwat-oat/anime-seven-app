@@ -65,6 +65,8 @@ data class VideoSource(
     val status: String?,
     /** 123-hdr.com: label of the server that was resolved ("พากย์ไทย" / "ซับไทย"); null elsewhere. */
     val audioLabel: String? = null,
+    /** 123-hdr.com: every server label the episode offers (dub / sub switch needs 2 or more); empty elsewhere. */
+    val serverLabels: List<String> = emptyList(),
 )
 
 enum class ErrorKind { NotFound, Blocked, Network, Parse }

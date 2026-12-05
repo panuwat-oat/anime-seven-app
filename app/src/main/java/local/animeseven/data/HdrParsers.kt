@@ -56,9 +56,15 @@ object HdrParsers {
         return EpisodePage(nonce, postId, servers.values.toList())
     }
 
-    /** Dub servers first (label contains พากย์), then the rest, each group in page order. */
-    fun orderServers(servers: List<Server>): List<Server> =
-        servers.filter { it.label.contains("พากย์") } + servers.filterNot { it.label.contains("พากย์") }
+    /** The server whose label equals [preferred] first (the viewer's pick), then dub servers (label contains พากย์), then the rest, each group in page order. */
+    fun orderServers(servers: List<Server>, preferred: String? = null): List<Server> {
+        val dubFirst = servers.filter { it.label.contains("พากย์") } + servers.filterNot { it.label.contains("พากย์") }
+        if (preferred.isNullOrBlank()) return dubFirst
+        return dubFirst.filter { it.label == preferred } + dubFirst.filter { it.label != preferred }
+    }
+
+    /** Distinct server labels of an episode page, in page order. */
+    fun serverLabels(servers: List<Server>): List<String> = servers.map { it.label }.distinct()
 
     /** `<iframe src="https://main.24playerhd.com/index_th.php?id=<ID>&backup=0">` -> ID and the backup flag. */
     data class PlayerRef(val id: String, val backup: Boolean)

@@ -635,9 +635,36 @@ internal fun QualityButton(ui: UiState, vm: PlayerViewModel, open: Boolean, onOp
     }
 }
 
-/** Audio language choice ("เสียง: ไทย"); only shown when the stream has more than one audio rendition. */
+/** 123-hdr dub / sub rows: the playing one in accent with a check; the sub row notes that its subtitles are burned in. */
+@Composable
+internal fun HdrServerMenuItems(ui: UiState, vm: PlayerViewModel, onDone: () -> Unit) {
+    ui.hdrServers.forEach { label ->
+        val sel = label == ui.langLabel
+        DropdownMenuItem(
+            text = {
+                Column {
+                    Text(label, color = if (sel) accent else text, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                    if (label.contains("ซับ")) Text("เสียงอังกฤษ ซับฝังในภาพ", color = text2, fontSize = 12.sp)
+                }
+            },
+            trailingIcon = if (sel) { { Icon(Icons.Rounded.Check, null, tint = accent) } } else null,
+            onClick = { vm.setHdrServer(label); onDone() },
+        )
+    }
+}
+
+/** Audio language choice ("เสียง: ไทย"); only shown when the stream has more than one audio rendition. 123-hdr: the dub / sub switch. */
 @Composable
 private fun AudioButton(ui: UiState, vm: PlayerViewModel, open: Boolean, onOpen: (Boolean) -> Unit, onTouch: () -> Unit) {
+    if (ui.hdrServers.size >= 2) {
+        Box {
+            Pillbtn(ui.langLabel.ifBlank { ui.hdrServers.first() }, Icons.Rounded.Audiotrack, onClick = { onOpen(true); onTouch() })
+            DropdownMenu(open, { onOpen(false); onTouch() }, containerColor = surface3) {
+                HdrServerMenuItems(ui, vm) { onOpen(false); onTouch() }
+            }
+        }
+        return
+    }
     if (ui.audioTracks.size < 2) return
     val cur = ui.audioTracks.firstOrNull { it.selected }
     Box {

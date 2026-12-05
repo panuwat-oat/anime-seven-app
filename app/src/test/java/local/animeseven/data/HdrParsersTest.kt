@@ -48,6 +48,28 @@ class HdrParsersTest {
         assertEquals(listOf(1), HdrParsers.orderServers(s.take(1)).map { it.number })
     }
 
+    @Test fun orderServers_preferredThenDubThenRest() {
+        val s = listOf(HdrParsers.Server(1, "0", "ซับไทย"), HdrParsers.Server(2, "0", "พากย์ไทย"), HdrParsers.Server(3, "0", "ซับไทย"))
+        assertEquals(listOf(1, 3, 2), HdrParsers.orderServers(s, "ซับไทย").map { it.number })
+        assertEquals(listOf(2, 1, 3), HdrParsers.orderServers(s, "พากย์ไทย").map { it.number })
+        // a label the episode lacks: silently the default order
+        assertEquals(listOf(2, 1, 3), HdrParsers.orderServers(s, "อื่นๆ").map { it.number })
+        assertEquals(listOf(2, 1, 3), HdrParsers.orderServers(s, null).map { it.number })
+        assertEquals(listOf("ซับไทย", "พากย์ไทย"), HdrParsers.serverLabels(s))
+    }
+
+    @Test fun serverChoice_perSeries() {
+        val m = HashMap<String, String>()
+        val c = local.animeseven.data.HdrServerChoice({ m[it] }, { k, v -> m[k] = v })
+        assertNull(c.get("hdr-a"))
+        c.set("hdr-a", "ซับไทย")
+        c.set("hdr-b", "พากย์ไทย")
+        c.set("hdr-c", "")
+        assertEquals("ซับไทย", c.get("hdr-a"))
+        assertEquals("พากย์ไทย", c.get("hdr-b"))
+        assertNull(c.get("hdr-c"))
+    }
+
     @Test fun playerRef_fromGetFragment() {
         val r1 = HdrParsers.parsePlayerRef(fx("get-ep2-server1.html"))
         assertEquals(HdrParsers.PlayerRef("46291ed40b25057fafd11ac5", false), r1)

@@ -103,6 +103,8 @@ data class UiState(
     val outroSkip: Double = 0.0,
     val pill: Pill? = null,
     val upNext: UpNext? = null,
+    /** 123-hdr: server labels of the episode (dub / sub); the switch is offered with 2 or more. The playing one is [langLabel]. */
+    val hdrServers: List<String> = emptyList(),
     /** Audio renditions of the current stream; the player only offers a choice when there is more than one. */
     val audioTracks: List<AudioOption> = emptyList(),
     /** Distinct video heights of the current stream, highest first; the quality picker needs more than one. */
@@ -164,6 +166,9 @@ class PlayerViewModel(
     private var bufferingSince = 0L
     private var slowHintShown = false
     private var slowHintPillId = 0L
+
+    /** Position to continue at after a 123-hdr dub / sub switch (consumed by the next [load]). */
+    private var forceStartSec: Double? = null
 
     private var prefetchEp: Int? = null
     private var prefetchJob: Deferred<VideoSource?>? = null
@@ -240,7 +245,7 @@ class PlayerViewModel(
             it.copy(
                 phase = Phase.Loading, loadStep = 0, ep = ep, errorText = "", pill = null,
                 posSec = 0.0, durSec = 0.0, bufferedSec = 0.0, playing = false, buffering = false,
-                startLabel = "", quality = QualityChoice.Best, videoHeights = emptyList(), videoHeight = 0,
+                startLabel = "", quality = QualityChoice.Best, videoHeights = emptyList(), videoHeight = 0, hdrServers = emptyList(),
             )
         }
         resetQuality()
@@ -260,7 +265,7 @@ class PlayerViewModel(
                 // resume / skip values (userscript startEp)
                 val prev = history.history.value[slug]?.takeIf { !it.deleted }
                 val sameEp = prev != null && prev.ep == ep
-                val resume = if (sameEp && !prev.done) prev.pos else 0.0
+                val resume = forceStartSec.also { forceStartSec = null } ?: if (sameEp && !prev.done) prev.pos else 0.0
                 // a compilation is one long clip: nothing to auto-skip
                 val st = skipTimesOf(episode)
                 val introStart = introStartOf(episode)
@@ -320,6 +325,7 @@ class PlayerViewModel(
                 src?.audioLabel?.takeIf { it.isNotBlank() }?.let { lang ->
                     _ui.update { it.copy(subtitle = listOf(it.subtitle, lang).filter { p -> p.isNotBlank() }.joinToString(" · "), langLabel = lang) }
                 }
+                if (isHdr && src != null) _ui.update { it.copy(hdrServers = src.serverLabels) }
                 // the picture that came with the video link becomes this episode's card picture (local only)
                 src?.posterUrl?.takeIf { it.isNotBlank() }?.let { container.epThumbs.put(slug, ep, it) }
 
@@ -426,7 +432,7 @@ class PlayerViewModel(
     private suspend fun resolveSource(episode: Episode): VideoSource =
         when {
             isFourHd -> client.fourHd.resolve(episode.url)
-            isHdr -> client.hdr.resolve(episode.url)
+            isHdr -> client.hdr.resolve(episode.url, container.hdrServer.get(slug))
             isFairy -> client.fairy.resolve(episode.url)
             else -> client.videoSource(episode.playId)
         }
@@ -436,6 +442,18 @@ class PlayerViewModel(
             val f = g.getTrackFormat(0)
             AudioOption(audioMenuLabel(f.label, f.language, i), f.language, g.isSelected)
         }
+
+    /** 123-hdr dub / sub switch: remember [label] for the series, re-resolve this episode on it and continue at the same position. */
+    fun setHdrServer(label: String) {
+        if (!isHdr || label == _ui.value.langLabel) return
+        container.hdrServer.set(slug, label)
+        prefetchJob?.cancel()
+        prefetchEp = null
+        prefetchJob = null
+        val at = posSec()
+        forceStartSec = if (at > 1.0) at else null
+        load(_ui.value.ep)
+    }
 
     /** Pick the [index]-th audio rendition; its language is kept as the preference for the next episodes. */
     fun setAudio(index: Int) {

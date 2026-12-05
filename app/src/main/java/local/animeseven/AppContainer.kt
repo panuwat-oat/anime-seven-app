@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import local.animeseven.data.AnimeSevenClient
+import local.animeseven.data.HdrServerChoice
 import local.animeseven.data.EpisodeThumbs
 import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
@@ -62,6 +63,8 @@ class AppContainer(val app: Application) {
     val secrets = SecretStore(app)
     val gist = GistSync(history, secrets, okHttp, scope)
     val prefs = AppPrefs(app)
+    /** 123-hdr: dub / sub pick per series (device-local). */
+    val hdrServer = HdrServerChoice(app)
 
     /** Raw viewing log (filesDir/events/YYYY-MM.jsonl), its own secret gist, and the AniList genre cache. All device-local except the gist. */
     val stats = StatsStore(File(app.filesDir, "events"), File(app.filesDir, "stats-state.json"))

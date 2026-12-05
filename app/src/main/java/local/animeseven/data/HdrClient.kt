@@ -41,17 +41,17 @@ class HdrClient(private val http: OkHttpClient) {
     }
 
     /**
-     * Resolve an episode page to a playable stream: the dub server first, then the others when one fails.
+     * Resolve an episode page to a playable stream: the [preferred] server label first (the viewer's pick), then the dub, then the others when one fails.
      * The returned manifest is the (malformed) 24playerhd master; [VideoSource.audioLabel] is the server's label.
      */
-    suspend fun resolve(episodeUrl: String): VideoSource {
+    suspend fun resolve(episodeUrl: String, preferred: String? = null): VideoSource {
         val page = HdrParsers.parseEpisodePage(call(builder(episodeUrl, "$HOME/").build()))
             ?: throw AnimeSevenException(ErrorKind.NotFound, "123-hdr: no player servers ($episodeUrl)")
         var last: AnimeSevenException? = null
         var allNetwork = true
-        for (server in HdrParsers.orderServers(page.servers)) {
+        for (server in HdrParsers.orderServers(page.servers, preferred)) {
             try {
-                return resolveServer(episodeUrl, page, server)
+                return resolveServer(episodeUrl, page, server).copy(serverLabels = HdrParsers.serverLabels(page.servers))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AnimeSevenException) {
