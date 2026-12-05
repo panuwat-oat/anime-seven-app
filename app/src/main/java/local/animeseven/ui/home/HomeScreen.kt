@@ -213,11 +213,20 @@ fun HomeScreen(
                 Column(Modifier.width(330.dp).fillMaxHeight().background(bgPane)) {
                     TopBar("ดูต่อ") { syncChip() }
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                        items(entries, key = { it.slug }) { e ->
-                            val st = cardStateOf(e.record)
+                        // same order as the phone feed: new episodes first, finished last under their own header
+                        val wideList = entries.filter { !it.record.finished }.let { act -> act.filter { newCountOf(it) > 0 } + act.filter { newCountOf(it) <= 0 } } +
+                            entries.filter { it.record.finished }
+                        val finCount = entries.count { it.record.finished }
+                        itemsIndexed(wideList, key = { _, e -> e.slug }) { i, e ->
+                            if (e.record.finished && (i == 0 || !wideList[i - 1].record.finished)) {
+                                SectionHeader("ดูจบแล้ว", trailing = "$finCount เรื่อง")
+                            }
+                            val n = newCountOf(e)
+                            val st = cardStateOf(e.record, n)
                             WideRow(
                                 e, st, posterOf(e), thumbs, labelOf(e), selected = e.slug == selected.slug,
-                                onClick = { selectedSlug = e.slug }, onSkip = onSkip, onDelete = onDelete,
+                                newCount = n, latestEp = newState[e.slug]?.latest ?: 0,
+                                onClick = { selectedSlug = e.slug }, onSkip = onSkip, onToggleFinished = onToggleFinished, onDelete = onDelete,
                             )
                         }
                         if (YtCatalog.all().isNotEmpty()) item { YoutubeRow(onOpenSeries) }
@@ -581,8 +590,11 @@ private fun WideRow(
     thumbs: Map<String, String>,
     epLabel: String?,
     selected: Boolean,
+    newCount: Int,
+    latestEp: Int,
     onClick: () -> Unit,
     onSkip: (Entry) -> Unit,
+    onToggleFinished: (Entry) -> Unit,
     onDelete: (Entry) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -591,6 +603,14 @@ private fun WideRow(
         thumb = Thumbs.spec(null, thumbs[Thumbs.key(e.slug, st.ep)], poster),
         title = r.title ?: e.slug,
         subtitle = joinParts(epLabel ?: "ตอน ${st.ep}", st.timeLabel ?: st.status),
+        subtitleAccent = newEpPrefix(newCount, latestEp),
+        dimmed = r.finished,
+        // 104 dp is narrow: the badge keeps 12 sp text but drops its icon
+        cornerBadge = when {
+            r.finished -> { { CardBadge("ดูจบทั้งเรื่อง", Icons.Outlined.DoneAll, "ดูจบทั้งเรื่องแล้ว", Color.Black.copy(alpha = 0.82f), FinishedText, bold = false, showIcon = false, inset = 4.dp) } }
+            newCount > 0 -> { { CardBadge("ตอนใหม่ $newCount", Icons.Filled.NewReleases, "มีตอนใหม่ $newCount ตอน", NewBadge, Color.White, bold = true, showIcon = false, inset = 4.dp) } }
+            else -> null
+        },
         thumbWidth = 104.dp,
         progress = st.progress,
         selected = selected,
@@ -600,6 +620,11 @@ private fun WideRow(
                 IconButton({ menu = true }, Modifier.size(48.dp)) { Icon(Icons.Outlined.MoreVert, "เมนู", tint = text3) }
                 DropdownMenu(menu, { menu = false }, containerColor = surface3) {
                     DropdownMenuItem(text = { Text("ตั้งเวลาข้าม", color = text) }, onClick = { menu = false; onSkip(e) })
+                    DropdownMenuItem(
+                        text = { Text(if (r.finished) "ยกเลิก ดูจบทั้งเรื่อง" else "ดูจบทั้งเรื่องแล้ว", color = text) },
+                        leadingIcon = { Icon(Icons.Outlined.DoneAll, null, tint = text2) },
+                        onClick = { menu = false; onToggleFinished(e) },
+                    )
                     DropdownMenuItem(text = { Text("ลบจากประวัติ", color = text) }, onClick = { menu = false; onDelete(e) })
                 }
             }

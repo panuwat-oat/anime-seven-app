@@ -538,15 +538,15 @@ private val DimFilter = ColorFilter.colorMatrix(
 
 /** Corner badge on a feed card's picture: "ตอนใหม่ N" (red) or "ดูจบทั้งเรื่อง" (green on black). */
 @Composable
-fun BoxScope.CardBadge(label: String, icon: ImageVector, description: String, container: Color, content: Color, bold: Boolean) {
+fun BoxScope.CardBadge(label: String, icon: ImageVector, description: String, container: Color, content: Color, bold: Boolean, showIcon: Boolean = true, inset: Dp = 8.dp) {
     Row(
-        Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(container)
+        Modifier.align(Alignment.TopStart).padding(inset).clip(RoundedCornerShape(6.dp)).background(container)
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .semantics { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(icon, null, Modifier.size(12.dp), tint = content)
+        if (showIcon) Icon(icon, null, Modifier.size(12.dp), tint = content)
         Text(label, color = content, fontSize = 12.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
     }
 }
@@ -580,6 +580,10 @@ fun VideoRow(
     onClick: (() -> Unit)? = null,
     extra: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
+    /** Top-left corner badge ([CardBadge]); the duration [badge] stays bottom-right. */
+    cornerBadge: (@Composable BoxScope.() -> Unit)? = null,
+    subtitleAccent: String? = null,
+    dimmed: Boolean = false,
 ) {
     val src = remember { MutableInteractionSource() }
     Row(
@@ -590,7 +594,8 @@ fun VideoRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.width(thumbWidth).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
-            VideoThumb(thumb, Modifier.fillMaxSize())
+            VideoThumb(thumb, Modifier.fillMaxSize(), colorFilter = if (dimmed) DimFilter else null)
+            if (cornerBadge != null) cornerBadge()
             if (!badge.isNullOrEmpty()) {
                 Text(
                     badge, color = text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -605,8 +610,13 @@ fun VideoRow(
             }
         }
         Column(Modifier.weight(1f).padding(top = 2.dp)) {
-            Text(title, color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = text3, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            Text(title, color = if (dimmed) text2 else text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (subtitleAccent == null) AnnotatedString(subtitle) else buildAnnotatedString {
+                    withStyle(SpanStyle(color = NewText, fontWeight = FontWeight.SemiBold)) { append(subtitleAccent) }
+                    if (subtitle.isNotBlank()) append(" · $subtitle")
+                },
+                color = text3, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
             extra()
         }
         trailing()
