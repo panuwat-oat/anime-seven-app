@@ -11,6 +11,7 @@ import local.animeseven.AppContainer
 import local.animeseven.data.SeriesDetail
 import local.animeseven.ui.SeriesCache
 import local.animeseven.ui.errorText
+import local.animeseven.ui.home.historySeriesId
 
 class SeriesViewModel(private val c: AppContainer, private val id: Int) : ViewModel() {
     sealed interface Ui {
@@ -26,12 +27,21 @@ class SeriesViewModel(private val c: AppContainer, private val id: Int) : ViewMo
         load()
     }
 
+    /** Opening the series page clears its new-episode badge (baseline = latest episode). */
+    private fun acknowledgeNewEpisodes(d: SeriesDetail) {
+        val latest = d.episodes.maxOfOrNull { it.ep } ?: return
+        val slugs = c.history.history.value.filter { (slug, r) -> !r.deleted && historySeriesId(slug, r.seriesUrl) == id }.keys
+        if (slugs.isNotEmpty()) c.newEps.acknowledge(slugs, latest)
+    }
+
     /** Shows the cached page at once (if any) and refreshes it from the web. */
     fun load() {
         if (_ui.value is Ui.Error) _ui.value = Ui.Loading
         viewModelScope.launch {
             try {
-                _ui.value = Ui.Ready(SeriesCache.fetch(c.client, id))
+                val d = SeriesCache.fetch(c.client, id)
+                _ui.value = Ui.Ready(d)
+                acknowledgeNewEpisodes(d)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

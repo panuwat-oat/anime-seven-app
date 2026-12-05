@@ -27,3 +27,8 @@ val err = Color(0xFFEF4444)
 val errSoft = Color(0xFFEF4444).copy(alpha = 0.14f)
 
 val scrim = Color.Black.copy(alpha = 0.62f)
+
+/** New-episode badge (white text on it >= 6:1), its status-line text, and the "whole series finished" badge text. */
+val NewBadge = Color(0xFFBE123C)
+val NewText = Color(0xFFFB7185)
+val FinishedText = Color(0xFF86EFAC)

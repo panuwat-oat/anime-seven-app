@@ -51,6 +51,9 @@ class AppContainer(val app: Application) {
     val gist = GistSync(history, secrets, okHttp, scope)
     val prefs = AppPrefs(app)
 
+    /** New-episode bookkeeping (device-local, never synced). */
+    val newEps by lazy { local.animeseven.ui.home.NewEpisodeStore(app) }
+
     /** Per-episode 16:9 pictures (filesDir/ep-thumbs.json), local only: never part of the synced history. */
     val epThumbs by lazy { EpisodeThumbs(File(app.filesDir, "ep-thumbs.json")) }
 

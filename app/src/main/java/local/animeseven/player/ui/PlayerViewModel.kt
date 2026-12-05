@@ -1,5 +1,6 @@
 package local.animeseven.player.ui
 
+import local.animeseven.ui.home.shouldClearFinished
 import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
@@ -248,7 +249,10 @@ class PlayerViewModel(
                 val introStart = introStartOf(episode)
                 history.update(
                     slug,
-                    mapOf(
+                    buildMap<String, kotlinx.serialization.json.JsonElement> {
+                        // a new episode beyond everything seen re-opens a series marked "ดูจบทั้งเรื่อง"
+                        if (shouldClearFinished(prev, ep)) put("finished", JsonPrimitive(false))
+                        putAll(mapOf(
                         "title" to JsonPrimitive(s.title),
                         "seriesUrl" to JsonPrimitive(
                             when {
@@ -264,7 +268,8 @@ class PlayerViewModel(
                         "dur" to num(if (sameEp) prev.dur else 0.0),
                         "done" to JsonPrimitive(false),
                         "nextUrl" to (nextEpisode?.url?.let { JsonPrimitive(it) } ?: JsonNull),
-                    ),
+                        ))
+                    },
                 )
                 val titleParts = splitTitle(s.title)
                 val subtitle = listOf(

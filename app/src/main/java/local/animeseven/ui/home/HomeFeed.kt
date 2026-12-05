@@ -57,9 +57,13 @@ enum class FeedKind {
     Web,
 }
 
-data class FeedRef(val key: String, val kind: FeedKind, val seriesId: Int?, val slug: String?, val source: FeedSource)
+data class FeedRef(
+    val key: String, val kind: FeedKind, val seriesId: Int?, val slug: String?, val source: FeedSource,
+    /** A history card marked "ดูจบทั้งเรื่อง": listed last, under its own section header. */
+    val finished: Boolean = false,
+)
 
-data class HistoryRef(val slug: String, val seriesId: Int?)
+data class HistoryRef(val slug: String, val seriesId: Int?, val finished: Boolean = false, val newCount: Int = 0)
 data class CatalogRef(val seriesId: Int, val slug: String)
 
 /** Finished downloads counted per series slug (history / catalog rows) and per series id (web rows). */
@@ -91,6 +95,8 @@ fun downloadIndex(statuses: Map<String, EpStatus>): DownloadIndex {
  * - All: history, then the web's latest. Continue: history only.
  * - ThaiDub: YouTube + FairyAnime series (history ones first). Western: 4hd series.
  * - Downloaded: any series (history, catalog or web) with at least one finished download.
+ * - History cards with new episodes ([HistoryRef.newCount] > 0) come first, keeping their relative order;
+ *   cards marked finished come last of everything (after the web's latest), whatever the filter.
  */
 fun buildFeed(
     filter: HomeFilter,
@@ -100,27 +106,40 @@ fun buildFeed(
     downloads: DownloadIndex,
 ): List<FeedRef> {
     val inHistory = history.mapNotNull { it.seriesId }.toSet()
-    val hist = history.map { FeedRef("h:${it.slug}", FeedKind.History, it.seriesId, it.slug, feedSourceOf(it.seriesId)) }
+    fun ref(it: HistoryRef) = FeedRef("h:${it.slug}", FeedKind.History, it.seriesId, it.slug, feedSourceOf(it.seriesId), it.finished)
+    val active = history.filter { !it.finished }
+    val hist = (active.filter { it.newCount > 0 } + active.filter { it.newCount <= 0 }).map(::ref)
+    val fin = history.filter { it.finished }.map(::ref)
     val cat = catalog.filter { it.seriesId !in inHistory }
         .map { FeedRef("c:${it.seriesId}", FeedKind.Catalog, it.seriesId, it.slug, feedSourceOf(it.seriesId)) }
     val webRefs = web.distinct().filter { it !in inHistory }
         .map { FeedRef("w:$it", FeedKind.Web, it, null, FeedSource.AnimeSeven) }
     return when (filter) {
-        HomeFilter.All -> hist + webRefs
-        HomeFilter.Continue -> hist
-        HomeFilter.ThaiDub -> (hist + cat).filter { it.source == FeedSource.YouTube || it.source == FeedSource.Fairy }
-        HomeFilter.Western -> (hist + cat).filter { it.source == FeedSource.FourHd }
-        HomeFilter.Downloaded -> (hist + cat + webRefs).filter { downloads.countFor(it.slug, it.seriesId) > 0 }
+        HomeFilter.All -> hist + webRefs + fin
+        HomeFilter.Continue -> hist + fin
+        HomeFilter.ThaiDub -> (hist + cat + fin).filter { it.source == FeedSource.YouTube || it.source == FeedSource.Fairy }
+        HomeFilter.Western -> (hist + cat + fin).filter { it.source == FeedSource.FourHd }
+        HomeFilter.Downloaded -> (hist + cat + webRefs + fin).filter { downloads.countFor(it.slug, it.seriesId) > 0 }
     }
 }
 
 /** What a history card shows: the episode to play, bar fill, "12:05 / 20:45" label and the status words. */
 data class CardState(val ep: Int, val progress: Float, val timeLabel: String?, val status: String)
 
-fun cardStateOf(r: Record): CardState {
+/**
+ * [newCount] > 0 (new episodes beyond a finished last episode) points the card at the episode after it.
+ * A series marked finished says so in the status words, whatever else is known.
+ */
+fun cardStateOf(r: Record, newCount: Int = 0): CardState {
+    val s = progressStateOf(r, newCount)
+    return if (r.finished) s.copy(status = "ดูจบทั้งเรื่อง") else s
+}
+
+private fun progressStateOf(r: Record, newCount: Int): CardState {
     val rt = resumeTarget(r)
     return when {
         r.done && r.nextUrl != null -> CardState(rt.ep, 0f, null, "ตอนถัดไปของคุณ")
+        r.done && newCount > 0 -> CardState(r.ep + 1, 0f, null, "ตอนถัดไปของคุณ")
         r.done -> CardState(r.ep, 1f, null, "ดูจบแล้ว")
         r.dur > 0 -> {
             val left = ceil((r.dur - r.pos).coerceAtLeast(0.0) / 60).toInt().coerceAtLeast(1)
@@ -149,7 +168,7 @@ fun relativeDay(updatedMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefaul
 fun joinParts(vararg parts: String?): String = parts.filter { !it.isNullOrBlank() }.joinToString(" · ")
 
 /** Actions in a history card's ⋮ / long-press sheet, top to bottom. */
-enum class CardAction { OpenSeries, DownloadNow, Skip, Delete }
+enum class CardAction { OpenSeries, DownloadNow, Skip, Finish, Delete }
 
 /**
  * "โหลดตอนนี้เก็บไว้" is offered only for a source that can download (not YouTube), when the series and the
@@ -159,6 +178,7 @@ fun cardActions(source: FeedSource, canResolveEpisode: Boolean, download: EpStat
     add(CardAction.OpenSeries)
     if (source != FeedSource.YouTube && canResolveEpisode && (download == null || download == EpState.Failed)) add(CardAction.DownloadNow)
     add(CardAction.Skip)
+    add(CardAction.Finish)
     add(CardAction.Delete)
 }
 

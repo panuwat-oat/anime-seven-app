@@ -141,14 +141,33 @@ class HomeFeedTest {
     }
 
     @Test fun cardActions_downloadOnlyWhenPossible() {
-        val all = listOf(CardAction.OpenSeries, CardAction.DownloadNow, CardAction.Skip, CardAction.Delete)
+        val all = listOf(CardAction.OpenSeries, CardAction.DownloadNow, CardAction.Skip, CardAction.Finish, CardAction.Delete)
         assertEquals(all, cardActions(FeedSource.AnimeSeven, true, null))
         assertEquals(all, cardActions(FeedSource.FourHd, true, EpState.Failed))
-        val without = listOf(CardAction.OpenSeries, CardAction.Skip, CardAction.Delete)
+        val without = listOf(CardAction.OpenSeries, CardAction.Skip, CardAction.Finish, CardAction.Delete)
         assertEquals(without, cardActions(FeedSource.YouTube, true, null))
         assertEquals(without, cardActions(FeedSource.Fairy, false, null))
         assertEquals(without, cardActions(FeedSource.AnimeSeven, true, EpState.Done))
         assertEquals(without, cardActions(FeedSource.AnimeSeven, true, EpState.Queued))
+    }
+
+    @Test fun finished_goLast_afterWeb_withHeaderFlag() {
+        val h = listOf(HistoryRef("a", 3113, finished = true), HistoryRef("b", 500), HistoryRef("c", 3114))
+        val all = buildFeed(HomeFilter.All, h, catalog, listOf(3113, 700), DownloadIndex.Empty)
+        assertEquals(listOf("h:b", "h:c", "w:700", "h:a"), all.map { it.key })
+        assertEquals(listOf(false, false, false, true), all.map { it.finished })
+        assertEquals(listOf("h:b", "h:c", "h:a"), buildFeed(HomeFilter.Continue, h, catalog, web, DownloadIndex.Empty).map { it.key })
+    }
+
+    @Test fun cardState_finishedSeries_saysSo() {
+        val r = Record(JsonObject(mapOf("ep" to JsonPrimitive(160), "done" to JsonPrimitive(true), "finished" to JsonPrimitive(true))))
+        assertEquals("ดูจบทั้งเรื่อง", cardStateOf(r).status)
+        assertEquals(160, cardStateOf(r).ep)
+    }
+
+    @Test fun cardState_newEpisodesAfterLastDone_pointsAtNext() {
+        val s = cardStateOf(rec(229, 1300.0, 1380.0, true), newCount = 3)
+        assertEquals(230, s.ep); assertEquals("ตอนถัดไปของคุณ", s.status)
     }
 
     @Test fun latestEpBadge_isTheLastNumber() {

@@ -23,6 +23,7 @@ import local.animeseven.ui.theme.pressScale
 import local.animeseven.ui.theme.rememberReducedMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -64,6 +65,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import local.animeseven.ui.theme.NewText
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -404,7 +412,7 @@ val PosterCropAlignment = BiasAlignment(0f, -0.56f)
  * none or it fails to load. Dark surface while loading.
  */
 @Composable
-fun VideoThumb(spec: ThumbSpec, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(0.dp)) {
+fun VideoThumb(spec: ThumbSpec, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(0.dp), colorFilter: ColorFilter? = null) {
     var failed by remember(spec.primary) { mutableStateOf(false) }
     val useFallback = spec.primary.isNullOrEmpty() || failed
     val url = if (useFallback) spec.fallback else spec.primary
@@ -414,6 +422,7 @@ fun VideoThumb(spec: ThumbSpec, modifier: Modifier = Modifier, shape: Shape = Ro
                 model = url,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                colorFilter = colorFilter,
                 alignment = if (useFallback) PosterCropAlignment else Alignment.Center,
                 onError = { if (!useFallback) failed = true },
                 modifier = Modifier.fillMaxSize(),
@@ -441,6 +450,12 @@ fun VideoCard(
     progress: Float = 0f,
     downloaded: Boolean = false,
     onMenu: (() -> Unit)? = null,
+    /** Badge in the picture's top-left corner (new episodes / finished); the "downloaded" tag moves to the top-right. */
+    badge: (@Composable BoxScope.() -> Unit)? = null,
+    /** Coloured first part of the subtitle ("ตอนใหม่ถึงตอน 232"), followed by [subtitle]. */
+    subtitleAccent: String? = null,
+    /** Finished series: pale picture and secondary title colour. */
+    dimmed: Boolean = false,
 ) {
     Column(modifier.fillMaxWidth()) {
         Box(
@@ -451,10 +466,11 @@ fun VideoCard(
                     onLongClickLabel = "เมนู", onLongClick = onMenu,
                 ),
         ) {
-            VideoThumb(thumb, Modifier.fillMaxSize())
+            VideoThumb(thumb, Modifier.fillMaxSize(), colorFilter = if (dimmed) DimFilter else null)
+            if (badge != null) badge()
             if (downloaded) {
                 Row(
-                    Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp))
+                    Modifier.align(if (badge != null) Alignment.TopEnd else Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -492,11 +508,15 @@ fun VideoCard(
                 Poster(avatarUrl, Modifier.size(36.dp), shape = CircleShape, alignment = BiasAlignment(0f, -0.7f))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        title, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp,
+                        title, color = if (dimmed) text2 else text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        subtitle, color = text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        if (subtitleAccent == null) AnnotatedString(subtitle) else buildAnnotatedString {
+                            withStyle(SpanStyle(color = NewText, fontWeight = FontWeight.SemiBold)) { append(subtitleAccent) }
+                            if (subtitle.isNotBlank()) append(" · $subtitle")
+                        },
+                        color = text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 3.dp),
                     )
                 }
@@ -505,6 +525,29 @@ fun VideoCard(
                 IconButton(onMenu, Modifier.size(48.dp).offset(y = (-6).dp)) { Icon(Icons.Outlined.MoreVert, "เมนูของ $title", tint = text2) }
             }
         }
+    }
+}
+
+/** Pale picture of a finished series (mockup `.dim`: saturate .35, brightness .7). */
+private val DimFilter = ColorFilter.colorMatrix(
+    ColorMatrix().apply { setToSaturation(0.35f) }.also { m ->
+        val v = m.values
+        for (row in 0..2) for (col in 0..4) v[row * 5 + col] = v[row * 5 + col] * 0.7f
+    },
+)
+
+/** Corner badge on a feed card's picture: "ตอนใหม่ N" (red) or "ดูจบทั้งเรื่อง" (green on black). */
+@Composable
+fun BoxScope.CardBadge(label: String, icon: ImageVector, description: String, container: Color, content: Color, bold: Boolean) {
+    Row(
+        Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(container)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .semantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, null, Modifier.size(12.dp), tint = content)
+        Text(label, color = content, fontSize = 12.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
     }
 }
 

@@ -25,6 +25,8 @@ data class Record(val json: JsonObject) {
     val pos: Double get() = json["pos"].asDouble() ?: 0.0
     val dur: Double get() = json["dur"].asDouble() ?: 0.0
     val done: Boolean get() = json["done"].asBool()
+    /** "ดูจบทั้งเรื่อง": the whole series is marked as finished (synced; unknown to older clients, which keep it). */
+    val finished: Boolean get() = json["finished"].asBool()
     val nextUrl: String? get() = json["nextUrl"].asString()
     val watched: List<Int>
         get() = (json["watched"] as? JsonArray)?.mapNotNull { it.asDouble()?.toInt() } ?: emptyList()

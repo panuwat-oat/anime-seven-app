@@ -103,6 +103,16 @@ import local.animeseven.ui.downloads.rememberDownloadStarter
 import local.animeseven.download.SeriesRef
 import local.animeseven.data.Episode
 import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import kotlinx.serialization.json.JsonPrimitive
+import local.animeseven.ui.components.CardBadge
+import local.animeseven.ui.theme.FinishedText
+import local.animeseven.ui.theme.NewBadge
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import local.animeseven.ui.components.Poster
@@ -154,6 +164,10 @@ fun HomeScreen(
     var filterName by rememberSaveable { mutableStateOf(HomeFilter.Continue.name) }
     val startDownload = rememberDownloadStarter()
     val filter = HomeFilter.of(filterName)
+    val newState by vm.newEps.collectAsStateWithLifecycle()
+    val newToast by vm.toast.collectAsStateWithLifecycle()
+    var finishUndo by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun newCountOf(e: Entry) = newCount(e.record, newState[e.slug])
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
@@ -172,6 +186,23 @@ fun HomeScreen(
     }
     val onSkip: (Entry) -> Unit = { skipTarget = it }
     val onDelete: (Entry) -> Unit = { c.history.delete(it.slug) }
+    val onToggleFinished: (Entry) -> Unit = { e ->
+        val to = !e.record.finished
+        c.history.update(e.slug, mapOf("finished" to JsonPrimitive(to)))
+        finishUndo = if (to) e.slug to splitTitle(e.record.title ?: e.slug).first else null
+    }
+    LaunchedEffect(finishUndo) {
+        if (finishUndo != null) {
+            delay(4_000)
+            finishUndo = null
+        }
+    }
+    LaunchedEffect(newToast) {
+        if (newToast != null) {
+            delay(8_000)
+            vm.dismissToast()
+        }
+    }
 
     val reduced = rememberReducedMotion()
     val toastPx = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
@@ -210,10 +241,10 @@ fun HomeScreen(
             val catalogKey = System.identityHashCode(YtCatalog.all()) + 31 * System.identityHashCode(FairyCatalog.all()) +
                 961 * System.identityHashCode(FourHdCatalog.all())
             val webIds = (web as? WebState.Ready)?.cards?.map { it.id }.orEmpty()
-            val feed = remember(filter, entries, webIds, downloads, catalogKey) {
+            val feed = remember(filter, entries, newState, webIds, downloads, catalogKey) {
                 buildFeed(
                     filter,
-                    entries.map { HistoryRef(it.slug, it.seriesId) },
+                    entries.map { HistoryRef(it.slug, it.seriesId, it.record.finished, newCount(it.record, newState[it.slug])) },
                     catalogs.map { CatalogRef(it.id, it.slug) },
                     webIds,
                     downloads,
@@ -246,9 +277,17 @@ fun HomeScreen(
                         // items of the current filter that are new to the list rise in one after another
                         val play = remember { index < Motion.StaggerCap && seen.add(ref.key) }
                         Box(Modifier.animateItem(fadeInSpec = null).enterRise(play, index)) {
+                        Column {
+                        if (ref.finished && (index == 0 || !feed[index - 1].finished)) {
+                            SectionHeader("ดูจบแล้ว", trailing = "${feed.count { it.finished }} เรื่อง")
+                        }
                         when (ref.kind) {
                             FeedKind.History -> entryBySlug[ref.slug]?.let { e ->
-                                HistoryCard(e, ref.source, detailOf(e.seriesId, details), posterOf(e), thumbs, statuses, now, onSkip, onDelete, ctx, onOpenSeries, startDownload)
+                                val n = newCountOf(e)
+                                HistoryCard(
+                                    e, ref.source, detailOf(e.seriesId, details), posterOf(e), thumbs, statuses, now, n, newState[e.slug]?.latest ?: 0,
+                                    onSkip, onToggleFinished, onDelete, ctx, onOpenSeries, startDownload,
+                                )
                             }
                             FeedKind.Catalog -> ref.seriesId?.let { id -> detailOf(id, details) }?.let { d ->
                                 CatalogCard(d, ref.source, downloads, filter == HomeFilter.Downloaded, onOpenSeries)
@@ -256,6 +295,7 @@ fun HomeScreen(
                             FeedKind.Web -> ref.seriesId?.let { id -> cards[id] }?.let { card ->
                                 WebCard(card, downloads, filter == HomeFilter.Downloaded, onOpenSeries)
                             }
+                        }
                         }
                         }
                     }
@@ -274,13 +314,39 @@ fun HomeScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = sync is SyncState.Error,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn(tween(Motion.Medium, easing = Motion.Enter)) + slideInVertically(tween(Motion.Medium, easing = Motion.Enter)) { if (reduced) 0 else toastPx },
-            exit = fadeOut(tween(Motion.Fast, easing = Motion.Exit)) + slideOutVertically(tween(Motion.Fast, easing = Motion.Exit)) { if (reduced) 0 else toastPx },
-        ) {
-            SyncToast(onRetry = vm::pull, modifier = Modifier.padding(16.dp))
+        // floating pills above the tab bar: sync error, "moved to finished" (undo), new episodes
+        val lastToast = remember { mutableStateOf<NewEpToast?>(null) }
+        if (newToast != null) lastToast.value = newToast
+        val lastUndo = remember { mutableStateOf<Pair<String, String>?>(null) }
+        if (finishUndo != null) lastUndo.value = finishUndo
+        val enter = fadeIn(tween(Motion.Medium, easing = Motion.Enter)) + slideInVertically(tween(Motion.Medium, easing = Motion.Enter)) { if (reduced) 0 else toastPx }
+        val exit = fadeOut(tween(Motion.Fast, easing = Motion.Exit)) + slideOutVertically(tween(Motion.Fast, easing = Motion.Exit)) { if (reduced) 0 else toastPx }
+        Column(Modifier.align(Alignment.BottomCenter)) {
+            AnimatedVisibility(visible = sync is SyncState.Error, enter = enter, exit = exit) {
+                SyncToast(onRetry = vm::pull, modifier = Modifier.padding(16.dp))
+            }
+            AnimatedVisibility(visible = finishUndo != null, enter = enter, exit = exit) {
+                lastUndo.value?.let { (slug, title) ->
+                    FinishedToast(title, onUndo = {
+                        c.history.update(slug, mapOf("finished" to JsonPrimitive(false)))
+                        finishUndo = null
+                    }, modifier = Modifier.padding(16.dp))
+                }
+            }
+            AnimatedVisibility(visible = newToast != null, enter = enter, exit = exit) {
+                lastToast.value?.let { t ->
+                    NewEpToastView(
+                        t,
+                        onGo = {
+                            vm.dismissToast()
+                            val e = if (t.single) entries.firstOrNull { it.slug == t.slugs[0] } else null
+                            if (e != null) play(ctx, e, cardStateOf(e.record, newCountOf(e)).ep) else filterName = HomeFilter.Continue.name
+                        },
+                        onClose = vm::dismissToast,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
         }
     }
 
@@ -381,6 +447,44 @@ private fun SyncToast(onRetry: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
+/** "ย้าย <title> ไปดูจบแล้ว" with an undo button (4 s). */
+@Composable
+private fun FinishedToast(title: String, onUndo: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(surface2.copy(alpha = 0.97f))
+            .border(1.dp, lineStrong, RoundedCornerShape(24.dp))
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Outlined.DoneAll, null, Modifier.size(20.dp), tint = FinishedText)
+        Text("ย้าย $title ไปดูจบแล้ว", color = text, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        AppButton("เลิกทำ", onUndo, Modifier.height(36.dp), style = ButtonStyle.Secondary)
+    }
+}
+
+/** New-episode pill (mockup `.ntoast`): title, "ตอน a–b · source", "ดูเลย" and a 48 dp close button. */
+@Composable
+private fun NewEpToastView(t: NewEpToast, onGo: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(surface2.copy(alpha = 0.97f))
+            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Filled.NewReleases, null, Modifier.size(20.dp), tint = accent)
+        Column(Modifier.weight(1f)) {
+            Text(t.title, color = text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(t.line, color = text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        AppButton("ดูเลย", onGo, Modifier.height(40.dp))
+        IconButton(onClose, Modifier.size(48.dp)) { Icon(Icons.Outlined.Close, "ปิด", tint = text2) }
+    }
+}
+
 /** Source shown next to catalog entries (those that have an episode label). */
 private fun sourceLabel(id: Int?): String = when {
     id == null -> "YouTube"
@@ -403,14 +507,17 @@ private fun HistoryCard(
     thumbs: Map<String, String>,
     statuses: Map<String, EpStatus>,
     now: Long,
+    newCount: Int,
+    latestEp: Int,
     onSkip: (Entry) -> Unit,
+    onToggleFinished: (Entry) -> Unit,
     onDelete: (Entry) -> Unit,
     ctx: Context,
     onOpenSeries: (Int) -> Unit,
     startDownload: (SeriesRef, List<Episode>) -> Unit,
 ) {
     val r = e.record
-    val st = remember(r) { cardStateOf(r) }
+    val st = remember(r, newCount) { cardStateOf(r, newCount) }
     var sheet by remember { mutableStateOf(false) }
     val epObj = detail?.episodes?.firstOrNull { it.ep == st.ep }
     val epName = epObj?.label?.takeIf { it.isNotBlank() } ?: "ตอน ${st.ep}"
@@ -431,6 +538,13 @@ private fun HistoryCard(
         onPlay = { if (e.seriesId != null) play(ctx, e, st.ep) },
         onOpenSeries = { e.seriesId?.let(onOpenSeries) },
         onMenu = { sheet = true },
+        subtitleAccent = newEpPrefix(newCount, latestEp),
+        dimmed = r.finished,
+        badge = when {
+            r.finished -> { { CardBadge("ดูจบทั้งเรื่อง", Icons.Outlined.DoneAll, "ดูจบทั้งเรื่องแล้ว", Color.Black.copy(alpha = 0.82f), FinishedText, bold = false) } }
+            newCount > 0 -> { { CardBadge("ตอนใหม่ $newCount", Icons.Filled.NewReleases, "มีตอนใหม่ $newCount ตอน", NewBadge, Color.White, bold = true) } }
+            else -> null
+        },
     )
     if (sheet) {
         val actions = cardActions(source, canResolveEpisode = e.seriesId != null && epObj != null, download = dlState)
@@ -449,6 +563,7 @@ private fun HistoryCard(
                         }
                     }
                     CardAction.Skip -> CardMenuOption(Icons.Outlined.ContentCut, "ตั้งเวลาข้าม OP/ED") { sheet = false; onSkip(e) }
+                    CardAction.Finish -> CardMenuOption(Icons.Outlined.DoneAll, if (r.finished) "ยกเลิก ดูจบทั้งเรื่อง" else "ดูจบทั้งเรื่องแล้ว") { sheet = false; onToggleFinished(e) }
                     CardAction.Delete -> CardMenuOption(Icons.Outlined.Delete, "ลบออกจากประวัติ", danger = true) { sheet = false; onDelete(e) }
                 }
             },
