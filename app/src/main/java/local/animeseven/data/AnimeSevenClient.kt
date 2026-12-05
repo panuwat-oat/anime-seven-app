@@ -74,7 +74,19 @@ class AnimeSevenClient(context: Context) {
     /** FairyAnime (Thai dub) resolver; shares this OkHttp. */
     val fairy = FairyClient(http)
 
-    suspend fun series(id: Int): SeriesDetail = when {
+    /** Last good series details on disk: a downloaded episode can still be opened offline. */
+    val seriesStore = SeriesStore(java.io.File(context.filesDir, "series"))
+
+    /** Live series details; when that fails (offline, site down) the last good copy saved on this device. */
+    suspend fun series(id: Int): SeriesDetail = try {
+        fetchSeries(id).also { if (!YtCatalog.isYt(id) && !FairyCatalog.isFairy(id)) seriesStore.save(it) }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        seriesStore.load(id) ?: throw e
+    }
+
+    private suspend fun fetchSeries(id: Int): SeriesDetail = when {
         FairyCatalog.isFairy(id) -> FairyCatalog.detail(id) ?: throw AnimeSevenException(ErrorKind.NotFound, "no fairy series $id")
         FourHdCatalog.isFourHd(id) -> fourHd.series(id)
         HdrCatalog.isHdr(id) -> hdr.series(id)

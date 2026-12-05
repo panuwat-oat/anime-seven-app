@@ -1,5 +1,7 @@
 package local.animeseven.data
 
+import kotlinx.serialization.Serializable
+
 /** A series tile as shown on the home page / search results. */
 data class SeriesCard(
     val id: Int,
@@ -14,6 +16,7 @@ data class SeriesCard(
     val episodeRangeText: String,
 )
 
+@Serializable
 data class Episode(
     val ep: Int,
     val playId: Long,
@@ -31,8 +34,10 @@ data class Episode(
     val edBeforeEnd: Int? = null,
 )
 
+@Serializable
 data class Season(val name: String, val compilation: Boolean)
 
+@Serializable
 data class SeriesDetail(
     val id: Int,
     val title: String,
