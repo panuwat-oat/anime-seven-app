@@ -86,6 +86,7 @@ import local.animeseven.download.EpStatus
 import local.animeseven.download.PrefetchPlanner
 import local.animeseven.player.YouTubePlayer
 import local.animeseven.data.FourHdCatalog
+import local.animeseven.data.HdrCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.player.ui.PlayerActivity
 import local.animeseven.sync.SyncState
@@ -173,7 +174,7 @@ fun HomeScreen(
 
     val cards = (web as? WebState.Ready)?.cards.orEmpty().associateBy { it.id }
     fun labelOf(e: Entry): String? =
-        e.seriesId?.takeIf { YtCatalog.isYt(it) || FourHdCatalog.isFourHd(it) || FairyCatalog.isFairy(it) }?.let { id -> details[id]?.episodes?.firstOrNull { it.ep == e.record.ep }?.label }
+        e.seriesId?.takeIf { YtCatalog.isYt(it) || FourHdCatalog.isFourHd(it) || HdrCatalog.isHdr(it) || FairyCatalog.isFairy(it) }?.let { id -> details[id]?.episodes?.firstOrNull { it.ep == e.record.ep }?.label }
     fun posterOf(e: Entry): String? = e.seriesId?.let { id -> detailOf(id, details)?.posterUrl?.takeIf { it.isNotEmpty() } ?: cards[id]?.posterUrl }
 
     val syncChip: @Composable () -> Unit = {
@@ -232,7 +233,7 @@ fun HomeScreen(
                         }
                         if (YtCatalog.all().isNotEmpty()) item { YoutubeRow(onOpenSeries) }
                         if (FairyCatalog.all().isNotEmpty()) item { FairyRow(onOpenSeries) }
-                        if (FourHdCatalog.all().isNotEmpty()) item { FourHdRow(onOpenSeries) }
+                        if (FourHdCatalog.all().isNotEmpty() || HdrCatalog.all().isNotEmpty()) item { FourHdRow(onOpenSeries) }
                     }
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(line))
@@ -247,9 +248,9 @@ fun HomeScreen(
             }
         } else {
             val downloads = remember(statuses) { downloadIndex(statuses) }
-            val catalogs = YtCatalog.all() + FairyCatalog.all() + FourHdCatalog.all()
+            val catalogs = YtCatalog.all() + FairyCatalog.all() + FourHdCatalog.all() + HdrCatalog.all()
             val catalogKey = System.identityHashCode(YtCatalog.all()) + 31 * System.identityHashCode(FairyCatalog.all()) +
-                961 * System.identityHashCode(FourHdCatalog.all())
+                961 * System.identityHashCode(FourHdCatalog.all()) + 29791 * System.identityHashCode(HdrCatalog.all())
             val webIds = (web as? WebState.Ready)?.cards?.map { it.id }.orEmpty()
             val feed = remember(filter, entries, newState, webIds, downloads, catalogKey) {
                 buildFeed(
@@ -504,12 +505,13 @@ private fun sourceLabel(id: Int?): String = when {
     id == null -> "YouTube"
     FairyCatalog.isFairy(id) -> "FairyAnime"
     FourHdCatalog.isFourHd(id) -> "4hd.me"
+    HdrCatalog.isHdr(id) -> "123-HD"
     else -> "YouTube"
 }
 
 /** Series page for [id]: the fetched one, else the catalog's own (YouTube / FairyAnime / 4hd work offline from the catalog). */
 private fun detailOf(id: Int?, fetched: Map<Int, SeriesDetail>): SeriesDetail? =
-    id?.let { fetched[it] ?: YtCatalog.detail(it) ?: FairyCatalog.detail(it) ?: FourHdCatalog.detail(it) }
+    id?.let { fetched[it] ?: YtCatalog.detail(it) ?: FairyCatalog.detail(it) ?: FourHdCatalog.detail(it) ?: HdrCatalog.detail(it) }
 
 /** Card of a series in the watch history: tap the picture = resume, tap the name = series page. */
 @Composable
@@ -721,9 +723,9 @@ private fun FairyRow(onOpenSeries: (Int) -> Unit) {
 @Composable
 private fun FourHdRow(onOpenSeries: (Int) -> Unit) {
     Column {
-        SectionHeader("ซีรีส์ฝรั่ง พากย์ไทย", trailing = "4hd.me")
+        SectionHeader("ซีรีส์ฝรั่ง", trailing = if (HdrCatalog.all().isEmpty()) "4hd.me" else "4hd.me · 123-HD")
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(FourHdCatalog.all(), key = { it.id }) { d ->
+            items(FourHdCatalog.all() + HdrCatalog.all(), key = { it.id }) { d ->
                 val seasons = SeriesCache.peek(d.id)?.seasons?.size?.takeIf { it > 0 } ?: FourHdCatalog.seasonCount(d)
                 Column(Modifier.width(120.dp).pressClickable(role = null, shape = RoundedCornerShape(12.dp)) { onOpenSeries(d.id) }) {
                     Poster(d.posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f), shape = RoundedCornerShape(12.dp))
@@ -731,7 +733,10 @@ private fun FourHdRow(onOpenSeries: (Int) -> Unit) {
                         splitTitle(d.title).first, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
                     )
-                    Text(if (seasons > 0) "$seasons ซีซั่น · พากย์ไทย" else "พากย์ไทย", color = text3, fontSize = 12.sp)
+                    Text(
+                        if (d.hdr) "123-HD · พากย์ / ซับ" else if (seasons > 0) "$seasons ซีซั่น · พากย์ไทย" else "พากย์ไทย",
+                        color = text3, fontSize = 12.sp,
+                    )
                 }
             }
         }

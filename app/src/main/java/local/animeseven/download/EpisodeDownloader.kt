@@ -88,6 +88,10 @@ object EpisodeDownloader {
             if (url.isBlank()) throw IllegalStateException("4hd episode $slug#$ep has no page url")
             return c.client.fourHd.resolve(url)
         }
+        if (slug.startsWith("hdr-")) {
+            if (url.isBlank()) throw IllegalStateException("123-hdr episode $slug#$ep has no page url")
+            return c.client.hdr.resolve(url)
+        }
         if (slug.startsWith("fa-")) {
             val watchUrl = FairyCatalog.idForSlug(slug)?.let { FairyCatalog.detail(it) }?.episodes?.firstOrNull { it.ep == ep }?.url
                 ?: throw IllegalStateException("fairy episode $slug#$ep not in catalog")

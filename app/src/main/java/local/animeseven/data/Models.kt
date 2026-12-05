@@ -54,6 +54,8 @@ data class SeriesDetail(
     val pageUrl: String = "",
     /** FairyAnime catalog series (Thai dub): fixed episode list, video resolved at play time. */
     val fairy: Boolean = false,
+    /** 123-hdr.com catalog series / movie (dub or sub per episode): episodes come from its page (`pageUrl`). */
+    val hdr: Boolean = false,
 )
 
 data class VideoSource(
@@ -61,6 +63,8 @@ data class VideoSource(
     val posterUrl: String?,
     val previewVttUrl: String?,
     val status: String?,
+    /** 123-hdr.com: label of the server that was resolved ("พากย์ไทย" / "ซับไทย"); null elsewhere. */
+    val audioLabel: String? = null,
 )
 
 enum class ErrorKind { NotFound, Blocked, Network, Parse }

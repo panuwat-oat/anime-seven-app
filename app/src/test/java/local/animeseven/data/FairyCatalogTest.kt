@@ -40,6 +40,6 @@ class FairyCatalogTest {
         assertTrue(FourHdCatalog.isFourHd(2_000_000) && FourHdCatalog.isFourHd(2_999_999))
         assertFalse(FourHdCatalog.isFourHd(FairyCatalog.BASE) || FourHdCatalog.isFourHd(1_000_000))
         assertTrue(FairyCatalog.isFairy(FairyCatalog.BASE))
-        assertFalse(FairyCatalog.isFairy(2_999_999) || FairyCatalog.isFairy(3113))
+        assertFalse(FairyCatalog.isFairy(2_999_999) || FairyCatalog.isFairy(3113) || FairyCatalog.isFairy(HdrCatalog.BASE))
     }
 }

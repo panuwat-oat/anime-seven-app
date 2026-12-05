@@ -35,6 +35,7 @@ import local.animeseven.data.ErrorKind
 import local.animeseven.data.SeriesDetail
 import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
+import local.animeseven.data.HdrCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.player.YouTubePlayer
 import android.util.Log
@@ -134,8 +135,9 @@ class PlayerViewModel(
 
     val isYoutube = YtCatalog.isYt(seriesId)
     val isFourHd = FourHdCatalog.isFourHd(seriesId)
+    val isHdr = HdrCatalog.isHdr(seriesId)
     val isFairy = FairyCatalog.isFairy(seriesId)
-    /** 4hd segments are cached by path (see [local.animeseven.player.CacheKeys]), so prefetched episodes play from disk too. */
+    /** 4hd / 123-hdr segments are cached by path (see [local.animeseven.player.CacheKeys]), so prefetched episodes play from disk too. */
     val player: Player = when {
         isYoutube -> YouTubePlayer(app)
         else -> PlayerFactory.create(app, container.okHttp, container.mediaCache)
@@ -272,7 +274,7 @@ class PlayerViewModel(
                         "seriesUrl" to JsonPrimitive(
                             when {
                                 isYoutube -> s.episodes.first().url
-                                isFourHd -> s.pageUrl
+                                isFourHd || isHdr -> s.pageUrl
                                 isFairy -> s.episodes.first().url
                                 else -> "https://www.anime-seven.com/${s.id}/"
                             },
@@ -288,8 +290,9 @@ class PlayerViewModel(
                 )
                 val titleParts = splitTitle(s.title)
                 val subtitle = listOf(
-                    if (isYoutube || isFourHd || isFairy) episode.label else titleParts.second,
-                    if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
+                    if (isYoutube || isFourHd || isHdr || isFairy) episode.label else titleParts.second,
+                    // 123-hdr: dub or sub is known only once a server is resolved (added below)
+                    if (isHdr) "" else if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
                 ).filter { it.isNotBlank() }.joinToString(" · ")
                 val startSec = if (resume > st.introEnd) resume else 0.0
                 val label = when {
@@ -302,7 +305,7 @@ class PlayerViewModel(
                     it.copy(
                         loadStep = 1, epLabel = episode.label, seriesTitle = if (isYoutube || isFairy) s.title else titleParts.first, subtitle = subtitle, episodes = eps, prevEp = prevN, nextEp = nextN,
                         fullTitle = s.title, seriesPoster = s.posterUrl,
-                        langLabel = if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
+                        langLabel = if (isHdr) "" else if (s.dub) "พากย์ไทย" else if (s.sub) "ซับไทย" else "",
                         sourceLabel = sourceName(feedSourceOf(seriesId), s.channel.takeIf { c -> c.isNotBlank() }),
                         pageUrl = episode.url, introStart = introStart, introEnd = st.introEnd, outroSkip = st.outroSkip, startLabel = label,
                     )
@@ -313,6 +316,10 @@ class PlayerViewModel(
                     else -> takePrefetch(ep) ?: sourceFor(ep, episode)
                 }
                 _ui.update { it.copy(loadStep = 2) }
+                // 123-hdr: the server that was resolved decides dub / sub
+                src?.audioLabel?.takeIf { it.isNotBlank() }?.let { lang ->
+                    _ui.update { it.copy(subtitle = listOf(it.subtitle, lang).filter { p -> p.isNotBlank() }.joinToString(" · "), langLabel = lang) }
+                }
                 // the picture that came with the video link becomes this episode's card picture (local only)
                 src?.posterUrl?.takeIf { it.isNotBlank() }?.let { container.epThumbs.put(slug, ep, it) }
 
@@ -325,6 +332,7 @@ class PlayerViewModel(
                     // fairy: playId is always 0, so key on the episode url too
                     val key = when {
                         isFourHd -> "4hd-" + episode.url
+                        isHdr -> "hdr-" + episode.url
                         isFairy -> "fa-" + episode.url
                         else -> episode.playId.toString()
                     }
@@ -340,6 +348,8 @@ class PlayerViewModel(
                 fail(
                     if (isFairy && e.kind != ErrorKind.Network) {
                         FAIRY_GONE
+                    } else if (isHdr && (e.kind == ErrorKind.NotFound || e.kind == ErrorKind.Parse)) {
+                        "หาลิงก์ตัวเล่นจาก 123-HD ไม่เจอ (เว็บอาจเปลี่ยน)"
                     } else if (isFourHd && (e.kind == ErrorKind.NotFound || e.kind == ErrorKind.Parse)) {
                         "หาลิงก์ตัวเล่นจาก 4hd.me ไม่เจอ (เว็บอาจเปลี่ยน หรือตอนนี้ยังไม่มีพากย์ไทย)"
                     } else when (e.kind) {
@@ -416,6 +426,7 @@ class PlayerViewModel(
     private suspend fun resolveSource(episode: Episode): VideoSource =
         when {
             isFourHd -> client.fourHd.resolve(episode.url)
+            isHdr -> client.hdr.resolve(episode.url)
             isFairy -> client.fairy.resolve(episode.url)
             else -> client.videoSource(episode.playId)
         }

@@ -13,6 +13,7 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 
 @UnstableApi
@@ -25,7 +26,7 @@ object PlayerFactory {
 
     /** cache -> PngStripDataSource -> OkHttp, so the cache stores already-stripped TS. */
     fun dataSourceFactory(okHttp: OkHttpClient, cache: Cache?): DataSource.Factory {
-        val http = OkHttpDataSource.Factory(okHttp)
+        val http = OkHttpDataSource.Factory(okHttp.newBuilder().addInterceptor(DropOriginFor24Player).build())
             .setUserAgent(USER_AGENT)
             .setDefaultRequestProperties(mapOf("Referer" to REFERER, "Origin" to ORIGIN, "Accept" to "*/*"))
         val stripped = PngStripDataSource.Factory(http)
@@ -35,6 +36,15 @@ object PlayerFactory {
             .setUpstreamDataSourceFactory(stripped)
             .setCacheKeyFactory(CacheKeys.factory)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+
+    /**
+     * 123-hdr: main.24playerhd.com answers 200 with an EMPTY body to a playlist request that carries the nya `Origin`
+     * (verified 2026-12-05; Referer alone is fine). Every request here gets that Origin by default, so drop it for that host.
+     */
+    private val DropOriginFor24Player = Interceptor { chain ->
+        val req = chain.request()
+        chain.proceed(if (req.url.host.endsWith("24playerhd.com")) req.newBuilder().removeHeader("Origin").build() else req)
     }
 
     fun create(context: Context, okHttp: OkHttpClient, cache: Cache? = null): ExoPlayer {

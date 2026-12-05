@@ -22,6 +22,7 @@ import local.animeseven.data.AnimeSevenClient
 import local.animeseven.data.EpisodeThumbs
 import local.animeseven.data.FairyCatalog
 import local.animeseven.data.FourHdCatalog
+import local.animeseven.data.HdrCatalog
 import local.animeseven.data.YtCatalog
 import local.animeseven.download.Downloads
 import local.animeseven.download.PinStore
@@ -113,6 +114,7 @@ class AppContainer(val app: Application) {
         }
         YtCatalog.init(app, okHttp, scope)
         FourHdCatalog.init(app, okHttp, scope)
+        HdrCatalog.init(app, okHttp, scope)
         FairyCatalog.init(app, okHttp, scope)
         Prefetch.start(this)
         Downloads.resumeAtStart(this)
