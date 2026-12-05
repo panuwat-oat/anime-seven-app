@@ -14,6 +14,10 @@ on:
       notes:
         description: "Release notes (Thai, multi-line OK)"
         required: true
+      dry_run:
+        description: "Test only: build and verify, no commit, no release"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -80,6 +84,7 @@ jobs:
           mkdir -p dist && cp "$APK" "dist/anime-seven-$VER.apk"
 
       - name: Draft release
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
