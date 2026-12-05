@@ -20,6 +20,11 @@ class SecretStore(private val prefs: SharedPreferences) {
         get() = prefs.getString(KEY_GIST, null)?.takeIf { it.isNotEmpty() }
         set(v) = prefs.edit().apply { if (v.isNullOrEmpty()) remove(KEY_GIST) else putString(KEY_GIST, v) }.apply()
 
+    /** Id of the separate secret gist that holds the raw event log (stats). Never written to project files. */
+    var eventsGistId: String?
+        get() = prefs.getString(KEY_EVENTS_GIST, null)?.takeIf { it.isNotEmpty() }
+        set(v) = prefs.edit().apply { if (v.isNullOrEmpty()) remove(KEY_EVENTS_GIST) else putString(KEY_EVENTS_GIST, v) }.apply()
+
     fun clear() {
         prefs.edit().clear().apply()
     }
@@ -27,5 +32,6 @@ class SecretStore(private val prefs: SharedPreferences) {
     private companion object {
         const val KEY_TOKEN = "token"
         const val KEY_GIST = "gistId"
+        const val KEY_EVENTS_GIST = "eventsGistId"
     }
 }
