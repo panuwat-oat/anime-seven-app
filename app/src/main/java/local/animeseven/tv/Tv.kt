@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
@@ -34,6 +35,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.unit.dp
 import java.io.File
 
@@ -71,7 +74,7 @@ fun ContextThemeWrapper.applyTvScale(base: Context) {
 
 /** Focus once the target is laid out (a lazy list item or an entering overlay takes a few frames). */
 suspend fun FocusRequester.requestWhenReady() {
-    repeat(30) {
+    repeat(120) {
         withFrameNanos { }
         if (runCatching { requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return
     }
@@ -81,12 +84,20 @@ suspend fun FocusRequester.requestWhenReady() {
  * TV only: draws one white ring around whatever is focused in this window. Sheets, menus and dialogs are windows of
  * their own, so there the focused item is marked by a strong white ripple tint instead.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun TvFocusRing(content: @Composable () -> Unit) {
     if (!LocalContext.current.isTv) {
         content()
         return
+    }
+    // an app opened without a key press (adb, voice) starts in touch mode, where nothing can be focused
+    val input = LocalInputModeManager.current
+    LaunchedEffect(Unit) {
+        repeat(120) {
+            withFrameNanos { }
+            if (input.requestInputMode(InputMode.Keyboard)) return@LaunchedEffect
+        }
     }
     var root by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var focused by remember { mutableStateOf<LayoutCoordinates?>(null) }
