@@ -35,7 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
+import local.animeseven.ui.components.AppSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -423,7 +423,7 @@ private fun CurrentNotesSheet(checker: UpdateChecker, onClose: () -> Unit) {
     var notes by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { notes = checker.currentNotes(); loading = false }
-    ModalBottomSheet(onDismissRequest = onClose, containerColor = surface2) {
+    AppSheet(onClose, skipPartiallyExpanded = false) {
         Column(
             Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()
                 .fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface3).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -511,7 +511,7 @@ fun UpdatePrompt() {
         checker.requestSheet(false)
     }
 
-    ModalBottomSheet(onDismissRequest = { dismiss() }, containerColor = surface2) {
+    AppSheet({ dismiss() }, skipPartiallyExpanded = false) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(

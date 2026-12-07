@@ -1,5 +1,8 @@
 package local.animeseven.ui.series
 
+import androidx.compose.ui.platform.LocalContext
+import local.animeseven.tv.TvSeriesHeader
+import local.animeseven.tv.isTv
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +73,10 @@ internal fun SeriesHeader(
     onSkip: (() -> Unit)?,
     onDeleteHistory: (() -> Unit)?,
 ) {
+    if (LocalContext.current.isTv) {
+        TvSeriesHeader(title, description, subline, thumb, playLabel, canPlay, onPlay, onDownload, onSkip)
+        return
+    }
     Column(Modifier.fillMaxWidth().statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             VideoThumb(thumb, Modifier.fillMaxSize())

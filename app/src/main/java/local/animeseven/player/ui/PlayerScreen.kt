@@ -1,5 +1,18 @@
 package local.animeseven.player.ui
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.SideEffect
+import android.view.KeyEvent
+import local.animeseven.tv.seekStep
+import local.animeseven.tv.requestWhenReady
+import local.animeseven.tv.remoteBack
+import local.animeseven.tv.remoteAction
+import local.animeseven.tv.RemoteBack
+import local.animeseven.tv.RemoteAction
+import local.animeseven.tv.isTv
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -92,9 +105,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
+import local.animeseven.ui.components.AppSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -155,6 +167,8 @@ fun PlayerScreen(
     onFullscreen: () -> Unit,
     onOpenSeries: () -> Unit,
     fullscreenForced: Boolean = false,
+    /** TV only: takes the handler that gets the remote's keys first. */
+    onRemote: (((KeyEvent) -> Boolean) -> Unit)? = null,
 ) {
     val ui by vm.ui.collectAsState()
     val ad by vm.adShowing.collectAsState()
@@ -180,10 +194,70 @@ fun PlayerScreen(
     // locked: back only reveals the unlock button instead of leaving the player
     BackHandler(enabled = locked) { overlay = true; touch++ }
 
+    // TV remote: arrows seek and OK plays / pauses until Up moves into the control bar ([inBar])
+    var inBar by remember { mutableStateOf(false) }
+    var scrub by remember { mutableStateOf<Double?>(null) }
+    val barFocus = remember { FocusRequester() }
+    if (onRemote != null) {
+        val focus = LocalFocusManager.current
+        val offered = ui.upNext != null || ui.pill?.action != null
+        LaunchedEffect(overlay, offered) { if (!overlay || offered) inBar = false }
+        LaunchedEffect(inBar) { if (inBar) barFocus.requestWhenReady() else focus.clearFocus(true) }
+        // holding an arrow only moves the bar; the player jumps once, when the key rests
+        LaunchedEffect(scrub) {
+            scrub?.let {
+                delay(400)
+                vm.seekTo(it)
+                scrub = null
+            }
+        }
+        LaunchedEffect(ui.ep) { scrub = null }
+        // the ad is YouTube's own page: its "skip" button gets the remote; otherwise the page would show a focus box of its own
+        LaunchedEffect(ad, ui.phase) {
+            (vm.player as? YouTubePlayer)?.webView?.let {
+                it.isFocusable = ad
+                if (ad) it.requestFocus()
+            }
+        }
+        val back = if (ui.phase == Phase.Ready && !ad) remoteBack(overlay, ui.upNext != null, ui.pill?.action) else null
+        BackHandler(enabled = back != null) {
+            when (back) {
+                RemoteBack.CancelUpNext -> vm.cancelUpNext()
+                RemoteBack.KeepIntro -> ui.pill?.let(vm::onPillAction)
+                RemoteBack.HideBar -> overlay = false
+                null -> Unit
+            }
+        }
+        SideEffect {
+            onRemote { e ->
+                val now = vm.ui.value
+                val pill = now.pill?.takeIf { it.action != null }
+                touch++
+                val action = if (now.phase != Phase.Ready || ad) null else remoteAction(e.keyCode, inBar, now.upNext != null, pill?.action)
+                when (action) {
+                    null -> Unit
+                    RemoteAction.SeekBack, RemoteAction.SeekForward -> {
+                        val step = seekStep(e.repeatCount) * if (action == RemoteAction.SeekForward) 1 else -1
+                        if (now.durSec > 0 && step != 0) scrub = ((scrub ?: now.posSec) + step).coerceIn(0.0, now.durSec)
+                        overlay = true
+                    }
+                    else -> if (e.repeatCount == 0) when (action) {
+                        RemoteAction.PlayNext -> vm.playUpNextNow()
+                        RemoteAction.SkipIntro -> { overlay = false; pill?.let(vm::skipIntroFromPill) }
+                        RemoteAction.OpenBar -> { overlay = true; inBar = true }
+                        RemoteAction.OpenEpisodes -> showEpisodes = true
+                        else -> { overlay = now.playing; vm.togglePlay() }
+                    }
+                }
+                action != null
+            }
+        }
+    }
+
     // auto-hide 2 s after the last touch while playing; stay visible while paused
-    LaunchedEffect(overlay, ui.playing, touch, locked, rateMenu, audioMenu, qualityMenu) {
+    LaunchedEffect(overlay, ui.playing, touch, locked, inBar, rateMenu, audioMenu, qualityMenu) {
         if (overlay && ui.playing && !rateMenu && !audioMenu && !qualityMenu) {
-            delay(2000)
+            delay(if (inBar) 6000 else 2000)
             overlay = false
         }
     }
@@ -294,6 +368,8 @@ fun PlayerScreen(
                         onQualityMenu = { qualityMenu = it },
                         onTouch = { touch++ },
                         onHide = hideControls,
+                        tvFocus = barFocus.takeIf { onRemote != null },
+                        scrub = scrub,
                     )
                 }
 
@@ -433,7 +509,7 @@ private fun AdOverlay(onBack: () -> Unit) {
             Modifier.align(Alignment.TopStart).fillMaxWidth().padding(safeInsets(start = 8.dp, top = 4.dp, end = 8.dp)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
+            if (!LocalContext.current.isTv) IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
             Spacer(Modifier.weight(1f))
             Text(
                 "โฆษณาของ YouTube", color = text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
@@ -483,7 +559,12 @@ private fun Controls(
     onQualityMenu: (Boolean) -> Unit,
     onTouch: () -> Unit,
     onHide: () -> Unit,
+    /** TV: focus target of the play button; the touch-only buttons (back, lock) are left out. */
+    tvFocus: FocusRequester? = null,
+    /** TV: position being picked with the arrow keys. */
+    scrub: Double? = null,
 ) {
+    val tv = tvFocus != null
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -500,7 +581,7 @@ private fun Controls(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(safeInsets(start = 8.dp, top = 4.dp, end = 8.dp)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
+            if (!tv) IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(
                     "${ui.seriesTitle} · ${epName(ui)}",
@@ -515,7 +596,7 @@ private fun Controls(
             QualityButton(ui, vm, qualityMenu, onQualityMenu, onTouch)
             AudioButton(ui, vm, audioMenu, onAudioMenu, onTouch)
             RateButton(ui, vm, rateMenu, onRateMenu, onTouch)
-            IconBtn(Icons.Rounded.Lock, "ล็อกจอ", onClick = onLock)
+            if (!tv) IconBtn(Icons.Rounded.Lock, "ล็อกจอ", onClick = onLock)
             IconBtn(Icons.Rounded.VideoLibrary, "รายการตอน", onClick = { onEpisodes(); onTouch() })
         }
 
@@ -530,7 +611,7 @@ private fun Controls(
                 onClick = { vm.prev() })
             if (!compact) IconBtn(Icons.Rounded.Replay10, "ย้อน 10 วิ", size = side, onClick = { vm.seekBy(-10.0); onTouch() })
             Box(
-                Modifier.size(if (compact) 60.dp else 72.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
+                (if (tvFocus != null) Modifier.focusRequester(tvFocus) else Modifier).size(if (compact) 60.dp else 72.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
                     .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
                     .clickable {
                         val resuming = !ui.playing
@@ -552,7 +633,7 @@ private fun Controls(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(safeInsets(start = 20.dp, end = 20.dp, bottom = 6.dp)),
         ) {
-            val shownPos = dragFrac?.let { it * ui.durSec } ?: ui.posSec
+            val shownPos = dragFrac?.let { it * ui.durSec } ?: scrub ?: ui.posSec
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatTime(shownPos), color = text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Text(formatRemaining(shownPos, ui.durSec), color = text2, fontSize = 12.sp)
@@ -560,7 +641,7 @@ private fun Controls(
             SeekBar(
                 pos = ui.posSec, dur = ui.durSec, buffered = ui.bufferedSec,
                 segments = seekSegments(ui.durSec, ui.introEnd, ui.outroSkip, ui.introStart),
-                dragFrac = dragFrac,
+                dragFrac = dragFrac ?: scrub?.let { fraction(it, ui.durSec) },
                 onDrag = { dragFrac = it; onTouch() },
                 onSeek = { vm.seekTo(it); dragFrac = null; onTouch() },
             )
@@ -979,11 +1060,11 @@ private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit, onSkipNo
         Icon(Icons.Rounded.ContentCut, null, tint = op, modifier = Modifier.size(18.dp))
         Text(p.text, color = text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         if (p.action != null) {
-            Box(
+            Row(
                 Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onAction)
                     .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(p.actionLabel.orEmpty(), color = if (counting) text3 else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                verticalAlignment = Alignment.CenterVertically,
+            ) { TvKey(if (counting) "Back" else "OK"); Text(p.actionLabel.orEmpty(), color = if (counting) text3 else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         }
         // OP countdown: "ข้ามเลย" skips right away (white button, 36dp inside a 48dp touch box)
         if (counting) {
@@ -993,6 +1074,7 @@ private fun SkipPill(p: Pill, modifier: Modifier, onAction: () -> Unit, onSkipNo
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    TvKey("OK", Color.Black)
                     Text("ข้ามเลย", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Icon(Icons.Rounded.SkipNext, null, tint = Color.Black, modifier = Modifier.size(16.dp))
                 }
@@ -1028,15 +1110,15 @@ private fun UpNextCard(u: UpNext, modifier: Modifier, onCredits: () -> Unit, onP
             Text("ตอนที่ ${u.ep}", color = text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             if (!compact) Text("ข้าม ED + ตัวอย่างตอนหน้า", color = text3, fontSize = 12.sp)
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BtnLabel(if (manual) "ดูต่อ" else "ดูเครดิต", null, filled = false, onClick = onCredits)
-                BtnLabel(if (manual) "ตอนถัดไป" else "เล่นเลย", Icons.Rounded.PlayArrow, filled = true, fill = if (manual) null else u.progress, onClick = onPlayNow)
+                BtnLabel(if (manual) "ดูต่อ" else "ดูเครดิต", null, filled = false, tvKey = "Back", onClick = onCredits)
+                BtnLabel(if (manual) "ตอนถัดไป" else "เล่นเลย", Icons.Rounded.PlayArrow, filled = true, fill = if (manual) null else u.progress, tvKey = "OK", onClick = onPlayNow)
             }
         }
     }
 }
 
 @Composable
-private fun BtnLabel(label: String, icon: ImageVector?, filled: Boolean, fill: Float? = null, onClick: () -> Unit) {
+private fun BtnLabel(label: String, icon: ImageVector?, filled: Boolean, fill: Float? = null, tvKey: String, onClick: () -> Unit) {
     Row(
         Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
             .background(if (filled) accent else surface3)
@@ -1047,9 +1129,20 @@ private fun BtnLabel(label: String, icon: ImageVector?, filled: Boolean, fill: F
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        TvKey(tvKey)
         if (icon != null) Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
         Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
+}
+
+/** TV only: which remote key presses this button. */
+@Composable
+private fun TvKey(key: String, color: Color = Color.White) {
+    if (!LocalContext.current.isTv) return
+    Text(
+        key, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(end = 6.dp).border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp),
+    )
 }
 
 // ------------------------------------------------------------------ episode list
@@ -1057,14 +1150,16 @@ private fun BtnLabel(label: String, icon: ImageVector?, filled: Boolean, fill: F
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EpisodeSheet(ui: UiState, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val eps = ui.episodes
     val list = rememberLazyListState()
+    val tv = LocalContext.current.isTv
+    val current = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         val i = eps.indexOfFirst { it.ep == ui.ep }
         if (i > 0) list.scrollToItem((i - 2).coerceAtLeast(0))
+        if (tv) current.requestWhenReady()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = surface2) {
+    AppSheet(onDismiss) {
         Text(
             "รายการตอน · ${ui.seriesTitle}", color = text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
@@ -1073,7 +1168,7 @@ private fun EpisodeSheet(ui: UiState, onDismiss: () -> Unit, onPick: (Int) -> Un
             items(eps, key = { it.ep }) { e ->
                 val cur = e.ep == ui.ep
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onPick(e.ep) }
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).then(if (cur) Modifier.focusRequester(current) else Modifier).clickable { onPick(e.ep) }
                         .background(if (cur) accentSoft else Color.Transparent).padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1096,7 +1191,7 @@ private fun TopBackBar(ui: UiState, onBack: () -> Unit, modifier: Modifier = Mod
         modifier.fillMaxWidth().padding(safeInsets(start = 8.dp, top = 4.dp, end = 8.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
+        if (!LocalContext.current.isTv) IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "กลับ", onClick = onBack)
         // on the portrait page the title is right under the video
         if (!compact) Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             if (ui.seriesTitle.isNotBlank()) {
@@ -1174,17 +1269,19 @@ private fun ErrorState(ui: UiState, onBack: () -> Unit, onRetry: () -> Unit, onW
                 maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Row(Modifier.padding(top = if (compact) 2.dp else 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ErrBtn("ลองใหม่", Icons.Rounded.Refresh, filled = true, onClick = onRetry)
-                ErrBtn("เปิดในหน้าเว็บ", Icons.Rounded.Public, filled = false, onClick = onWeb)
+                val retry = remember { FocusRequester() }
+                if (LocalContext.current.isTv) LaunchedEffect(Unit) { retry.requestWhenReady() }
+                ErrBtn("ลองใหม่", Icons.Rounded.Refresh, filled = true, modifier = Modifier.focusRequester(retry), onClick = onRetry)
+                if (!LocalContext.current.isTv) ErrBtn("เปิดในหน้าเว็บ", Icons.Rounded.Public, filled = false, onClick = onWeb)
             }
         }
     }
 }
 
 @Composable
-private fun ErrBtn(label: String, icon: ImageVector, filled: Boolean, onClick: () -> Unit) {
+private fun ErrBtn(label: String, icon: ImageVector, filled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
             .background(if (filled) accent else Color.Transparent)
             .border(1.dp, if (filled) accent else lineStrong, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick).padding(horizontal = 18.dp),

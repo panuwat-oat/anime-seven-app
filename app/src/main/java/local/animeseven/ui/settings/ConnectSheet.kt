@@ -22,10 +22,9 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
+import local.animeseven.ui.components.AppSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,12 +84,7 @@ fun ConnectSheet(onDismiss: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val alreadyConnected = c.gist.state.value !is SyncState.Off
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = surface2,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-    ) {
+    AppSheet(onDismiss, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
         Column(Modifier.padding(horizontal = 20.dp).imePadding().navigationBarsPadding().padding(bottom = 18.dp)) {
             Text("เชื่อมซิงก์ประวัติ", color = text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(

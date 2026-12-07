@@ -1,5 +1,8 @@
 package local.animeseven.player.ui
 
+import android.view.KeyEvent
+import local.animeseven.tv.applyTvScale
+import local.animeseven.tv.isTv
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -58,6 +61,29 @@ class PlayerActivity : ComponentActivity() {
         override fun handleOnBackPressed() = exitForcedFullscreen()
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        applyTvScale(newBase)
+    }
+
+    /** TV remote: set by [PlayerScreen]; returns true when it used the key. */
+    private var onRemoteKey: ((KeyEvent) -> Boolean)? = null
+    private var usedKey = 0
+
+    // here and not in Compose: nothing has focus while a video plays, and YouTube's WebView must not get the keys
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (onRemoteKey?.invoke(event) == true) {
+                usedKey = event.keyCode
+                return true
+            }
+        } else if (event.action == KeyEvent.ACTION_UP && usedKey == event.keyCode) {
+            usedKey = 0
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // dark status / navigation bars: the page is black even when the phone is in light mode
         enableEdgeToEdge(
@@ -74,7 +100,7 @@ class PlayerActivity : ComponentActivity() {
         }
         fullscreenForced = savedInstanceState?.getBoolean(STATE_FULLSCREEN) == true
         forcedByPref = savedInstanceState?.getBoolean(STATE_BY_PREF) == true
-        if (savedInstanceState == null && !isInMultiWindowMode && container.prefs.alwaysFullscreen.value) {
+        if (savedInstanceState == null && (isTv || !isInMultiWindowMode && container.prefs.alwaysFullscreen.value)) {
             fullscreenForced = true
             forcedByPref = true
         }
@@ -95,6 +121,7 @@ class PlayerActivity : ComponentActivity() {
                     vm = vm,
                     multiWindow = { isInMultiWindowMode },
                     fullscreenForced = fullscreenForced,
+                    onRemote = if (isTv) ({ onRemoteKey = it }) else null,
                     onBack = { if (fullscreenForced && !forcedByPref) exitForcedFullscreen() else finish() },
                     onFullscreen = ::enterForcedFullscreen,
                     onOpenSeries = ::openSeriesPage,

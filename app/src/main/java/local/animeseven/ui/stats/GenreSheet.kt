@@ -20,9 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
+import local.animeseven.ui.components.AppSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,12 +50,7 @@ import local.animeseven.ui.theme.text3
 @Composable
 fun GenreSheet(title: String, posterUrl: String?, onDismiss: () -> Unit, onSave: (List<String>) -> Unit) {
     var picked by remember { mutableStateOf(emptySet<String>()) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = surface2,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-    ) {
+    AppSheet(onDismiss, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
         Column(Modifier.navigationBarsPadding()) {
             Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Poster(posterUrl, Modifier.width(96.dp).aspectRatio(16f / 9f), RoundedCornerShape(6.dp))

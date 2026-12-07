@@ -1,5 +1,6 @@
 package local.animeseven.ui.theme
 
+import local.animeseven.tv.TvFocusRing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -44,6 +45,6 @@ fun AnimeSevenTheme(content: @Composable () -> Unit) {
         colorScheme = AppColorScheme,
         typography = AppTypography,
         shapes = AppShapes,
-        content = content,
+        content = { TvFocusRing(content) },
     )
 }

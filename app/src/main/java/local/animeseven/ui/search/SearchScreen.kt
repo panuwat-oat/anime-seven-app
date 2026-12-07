@@ -1,5 +1,17 @@
 package local.animeseven.ui.search
 
+import local.animeseven.tv.requestWhenReady
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.clickable
+import local.animeseven.tv.isTv
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +84,23 @@ fun SearchScreen(onOpenSeries: (Int) -> Unit, onBack: () -> Unit = {}) {
     val history by c.history.history.collectAsStateWithLifecycle()
     val thumbs by c.epThumbs.urls.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
+    // TV: the box is a button, OK opens the keyboard. A text field that takes the focus by itself would open it while passing by.
+    val tv = LocalContext.current.isTv
+    var typing by remember { mutableStateOf(!tv) }
+    val box = remember { FocusRequester() }
+    val field = remember { FocusRequester() }
+    if (tv) {
+        val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        var opened by remember { mutableStateOf(false) }
+        LaunchedEffect(typing) { if (typing) field.requestWhenReady() }
+        LaunchedEffect(ime) {
+            if (opened && !ime && typing) {
+                box.requestWhenReady()
+                typing = false
+            }
+            opened = ime
+        }
+    }
 
     // history by series id: a series that was watched gets a red line and "ดูถึงตอน N"
     val bySeries = remember(history) {
@@ -86,9 +115,11 @@ fun SearchScreen(onOpenSeries: (Int) -> Unit, onBack: () -> Unit = {}) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            IconButton(onBack, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "กลับหน้าแรก", tint = text) }
+            if (!LocalContext.current.isTv) IconButton(onBack, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "กลับหน้าแรก", tint = text) }
             Row(
-                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(surface3).padding(start = 16.dp, end = 4.dp),
+                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(surface3)
+                    .then(if (tv) Modifier.focusRequester(box).clickable(onClickLabel = "พิมพ์คำค้น") { typing = true } else Modifier)
+                    .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
@@ -100,8 +131,8 @@ fun SearchScreen(onOpenSeries: (Int) -> Unit, onBack: () -> Unit = {}) {
                         textStyle = TextStyle(color = text, fontSize = 14.sp),
                         cursorBrush = SolidColor(accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { vm.logSearch(); focus.clearFocus() }),
-                        modifier = Modifier.fillMaxWidth(),
+                        keyboardActions = KeyboardActions(onSearch = { vm.logSearch(); if (tv) box.requestFocus() else focus.clearFocus() }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(field).focusProperties { canFocus = typing },
                     )
                 }
                 if (vm.query.isNotEmpty()) {

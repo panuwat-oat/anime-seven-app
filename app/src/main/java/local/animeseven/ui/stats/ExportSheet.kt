@@ -23,9 +23,8 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
+import local.animeseven.ui.components.AppSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,12 +78,7 @@ fun ExportSheet(range: StatsRange, firstDay: Long?, onDismiss: () -> Unit) {
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = surface2,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-    ) {
+    AppSheet(onDismiss, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
             Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp)) {
                 Text("ส่งออกสถิติ", color = text, fontSize = 16.sp, fontWeight = FontWeight.Bold)

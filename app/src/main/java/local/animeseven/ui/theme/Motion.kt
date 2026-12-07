@@ -1,5 +1,7 @@
 package local.animeseven.ui.theme
 
+import local.animeseven.tv.isTv
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -56,12 +58,14 @@ fun rememberReducedMotion(): Boolean {
     }
 }
 
-/** Press feedback: scales to 0.97 while [interactionSource] is pressed (keeps the ripple of the clickable). */
+/** Press feedback: scales to 0.97 while [interactionSource] is pressed (keeps the ripple of the clickable). TV: grows a little while focused. */
 fun Modifier.pressScale(interactionSource: InteractionSource, pressed: Float = 0.97f): Modifier = composed {
     val isPressed by interactionSource.collectIsPressedAsState()
     val reduced = rememberReducedMotion()
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val grow = isFocused && LocalContext.current.isTv
     val s by animateFloatAsState(
-        if (isPressed && !reduced) pressed else 1f,
+        if (reduced) 1f else if (isPressed) pressed else if (grow) 1.04f else 1f,
         tween(Motion.Press, easing = Motion.Enter), label = "pressScale",
     )
     graphicsLayer { scaleX = s; scaleY = s }

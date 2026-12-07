@@ -1,5 +1,6 @@
 package local.animeseven.ui.settings
 
+import local.animeseven.tv.isTv
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -184,7 +185,7 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {
                     trailing = { AppSwitch(autoNext) { c.prefs.setAutoNext(it) } },
                     onClick = { c.prefs.setAutoNext(!autoNext) },
                 )
-                Cell(
+                if (!LocalContext.current.isTv) Cell(
                     icon = Icons.Outlined.ScreenRotation,
                     title = "เปิดหน้าดูแบบเต็มจอเสมอ",
                     subtitle = "ข้ามหน้าดูแนวตั้ง หมุนเป็นแนวนอนเลย",
@@ -352,7 +353,8 @@ internal fun Cell(
 internal fun AppSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     Switch(
         checked = checked,
-        onCheckedChange = onChange,
+        // TV: the row itself toggles, a second focus stop on the switch would only be in the way
+        onCheckedChange = if (LocalContext.current.isTv) null else onChange,
         colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White,
             checkedTrackColor = accent,

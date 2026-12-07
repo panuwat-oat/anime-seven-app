@@ -1,5 +1,11 @@
 package local.animeseven
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
+import local.animeseven.tv.TvTopBar
+import local.animeseven.tv.applyTvScale
+import local.animeseven.tv.isTv
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
@@ -103,6 +109,11 @@ private val tabs = listOf(
 class MainActivity : ComponentActivity() {
     /** Series id the player asked to open (consumed once by [AppRoot]). */
     private val pendingSeries = mutableStateOf<Int?>(null)
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        applyTvScale(newBase)
+    }
 
     private fun readOpenSeries(i: Intent?) {
         val id = i?.getIntExtra(EXTRA_OPEN_SERIES, 0) ?: 0
@@ -282,7 +293,13 @@ private fun AppRoot(pendingSeries: Int?, onPendingConsumed: () -> Unit) {
         }
     }
 
-    if (wide) {
+    if (LocalContext.current.isTv) {
+        // margins: some TVs cut off the picture's edges
+        Column(Modifier.fillMaxSize().background(bg).padding(horizontal = 20.dp, vertical = 10.dp)) {
+            if (!onSeries) TvTopBar(tabs.filter { it.route != DOWNLOADS_ROUTE }.map { it.route to it.label }, lastTab) { nav.goTab(it) }
+            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+        }
+    } else if (wide) {
         Row(Modifier.fillMaxSize().background(bg)) {
             NavigationRail(containerColor = surface) {
                 tabs.forEach { t ->

@@ -1,5 +1,6 @@
 package local.animeseven
 
+import local.animeseven.tv.isTv
 import android.app.Application
 import android.content.Context
 import androidx.annotation.OptIn
@@ -155,8 +156,8 @@ class AppPrefs(context: Context) {
     fun setAlwaysFullscreen(v: Boolean) { sp.edit().putBoolean("alwaysFullscreen", v).apply(); _alwaysFullscreen.value = v }
 
     /** Takes effect on next app start (cache evictor is built once). */
-    /** Automatic prefetch of the next episodes (Wi-Fi only). Off = [local.animeseven.download.PrefetchWorker] does nothing. */
-    private val _prefetchAuto = MutableStateFlow(sp.getBoolean("prefetchAuto", true))
+    /** Automatic prefetch of the next episodes (Wi-Fi only); starts off on a TV (small storage). Off = [local.animeseven.download.PrefetchWorker] does nothing. */
+    private val _prefetchAuto = MutableStateFlow(sp.getBoolean("prefetchAuto", !context.isTv))
     val prefetchAuto: StateFlow<Boolean> = _prefetchAuto.asStateFlow()
     fun setPrefetchAuto(v: Boolean) { sp.edit().putBoolean("prefetchAuto", v).apply(); _prefetchAuto.value = v }
 

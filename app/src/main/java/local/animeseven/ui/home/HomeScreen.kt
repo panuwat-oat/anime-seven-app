@@ -1,5 +1,10 @@
 package local.animeseven.ui.home
 
+import local.animeseven.tv.TvHero
+import local.animeseven.tv.TvCard
+import local.animeseven.tv.TvRow
+import local.animeseven.tv.TvHome
+import local.animeseven.tv.isTv
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -209,7 +214,33 @@ fun HomeScreen(
     val reduced = rememberReducedMotion()
     val toastPx = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     Box(Modifier.fillMaxSize()) {
-        if (wide && entries.isNotEmpty()) {
+        if (ctx.isTv && entries.isNotEmpty()) {
+            val now = remember(entries) { System.currentTimeMillis() }
+            val seenIds = entries.mapNotNull { it.seriesId }.toSet()
+            TvHome(
+                rows = listOf(
+                    TvRow("ดูต่อ", entries.filter { !it.record.finished }.map { it.slug }),
+                    TvRow("ดูจบแล้ว", entries.filter { it.record.finished }.map { it.slug }),
+                    TvRow(
+                        "เรื่องที่ยังไม่ดู",
+                        (YtCatalog.all() + FairyCatalog.all() + FourHdCatalog.all() + HdrCatalog.all()).filter { it.id !in seenIds }.map { "${it.id}" },
+                    ),
+                ),
+            ) { key, modifier, onFocus ->
+                val e = entries.firstOrNull { it.slug == key }
+                if (e != null) {
+                    HistoryCard(
+                        e, feedSourceOf(e.seriesId), detailOf(e.seriesId, details), posterOf(e), thumbs, statuses, now, newCountOf(e), newState[e.slug]?.latest ?: 0,
+                        onSkip, onToggleFinished, onDelete, ctx, onOpenSeries, startDownload, modifier, onFocus,
+                    )
+                } else detailOf(key.toIntOrNull(), details)?.let { d ->
+                    TvCard(
+                        TvHero(splitTitle(d.title).first.ifEmpty { d.title }, joinParts(sourceName(feedSourceOf(d.id), d.channel), "ยังไม่ดู"), Thumbs.spec(null, null, d.posterUrl)),
+                        onFocus, onClick = { onOpenSeries(d.id) }, modifier = modifier,
+                    )
+                }
+            }
+        } else if (wide && entries.isNotEmpty()) {
             val selected = entries.firstOrNull { it.slug == selectedSlug } ?: entries.first()
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.width(330.dp).fillMaxHeight().background(bgPane)) {
@@ -531,6 +562,9 @@ private fun HistoryCard(
     ctx: Context,
     onOpenSeries: (Int) -> Unit,
     startDownload: (SeriesRef, List<Episode>) -> Unit,
+    modifier: Modifier = Modifier,
+    /** Set on a TV: draws a [TvCard] (OK = series page, long OK = menu) instead of the phone card. */
+    onTvFocus: ((TvHero) -> Unit)? = null,
 ) {
     val r = e.record
     val st = remember(r, newCount) { cardStateOf(r, newCount) }
@@ -542,7 +576,19 @@ private fun HistoryCard(
     val key = PrefetchPlanner.key(e.slug, st.ep)
     val thumb = Thumbs.spec(videoId, thumbs[Thumbs.key(e.slug, st.ep)], poster)
     val dlState = statuses[key]?.state
-    VideoCard(
+    val badge: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = when {
+        r.finished -> { { CardBadge("ดูจบทั้งเรื่อง", Icons.Outlined.DoneAll, "ดูจบทั้งเรื่องแล้ว", Color.Black.copy(alpha = 0.82f), FinishedText, bold = false) } }
+        newCount > 0 -> { { CardBadge("ตอนใหม่ $newCount", Icons.Filled.NewReleases, "มีตอนใหม่ $newCount ตอน", NewBadge, Color.White, bold = true) } }
+        else -> null
+    }
+    if (onTvFocus != null) TvCard(
+        TvHero(
+            splitTitle(r.title ?: e.slug).first.ifEmpty { r.title ?: e.slug },
+            joinParts(epName, st.timeLabel ?: st.status, newEpPrefix(newCount, latestEp), sourceName(source, detail?.channel)), thumb,
+        ),
+        onTvFocus, onClick = { e.seriesId?.let(onOpenSeries) }, modifier = modifier,
+        progress = st.progress, badge = badge, onMenu = { sheet = true },
+    ) else VideoCard(
         thumb = thumb,
         avatarUrl = poster,
         title = title,
@@ -556,11 +602,7 @@ private fun HistoryCard(
         onMenu = { sheet = true },
         subtitleAccent = newEpPrefix(newCount, latestEp),
         dimmed = r.finished,
-        badge = when {
-            r.finished -> { { CardBadge("ดูจบทั้งเรื่อง", Icons.Outlined.DoneAll, "ดูจบทั้งเรื่องแล้ว", Color.Black.copy(alpha = 0.82f), FinishedText, bold = false) } }
-            newCount > 0 -> { { CardBadge("ตอนใหม่ $newCount", Icons.Filled.NewReleases, "มีตอนใหม่ $newCount ตอน", NewBadge, Color.White, bold = true) } }
-            else -> null
-        },
+        badge = badge,
     )
     if (sheet) {
         val actions = cardActions(source, canResolveEpisode = e.seriesId != null && epObj != null, download = dlState)

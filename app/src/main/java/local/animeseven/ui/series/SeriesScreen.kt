@@ -1,5 +1,6 @@
 package local.animeseven.ui.series
 
+import local.animeseven.tv.isTv
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -147,6 +148,7 @@ fun SeriesPane(
             vm.noteOpened(readyDetail)
         }
     }
+    val tv = LocalContext.current.isTv
     Box(modifier.fillMaxSize().background(bg)) {
         when (val s = ui) {
             is SeriesViewModel.Ui.Ready -> SeriesContent(s.detail, inline, onBack, onOpenDownloads)
@@ -156,7 +158,7 @@ fun SeriesPane(
                     SkeletonBox(Modifier.padding(20.dp).fillMaxWidth(0.6f).height(18.dp))
                     SkeletonBox(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(48.dp), RoundedCornerShape(8.dp))
                 }
-                if (onBack != null) BackButton(onBack, Modifier.align(Alignment.TopStart))
+                if (onBack != null && !tv) BackButton(onBack, Modifier.align(Alignment.TopStart))
             }
             is SeriesViewModel.Ui.Error -> {
                 Column(Modifier.fillMaxSize().statusBarsPadding().padding(20.dp), verticalArrangement = Arrangement.Center) {
@@ -208,7 +210,7 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
     val rt = record?.let { resumeTarget(it) }
     val watched = remember(record) { record?.watched?.toSet().orEmpty() }
     val eps = detail.episodes
-    val cols = if (inline || LocalConfiguration.current.screenWidthDp >= 600) 6 else 5
+    val cols = if (ctx.isTv) 10 else if (inline || LocalConfiguration.current.screenWidthDp >= 600) 6 else 5
     val tabs = remember(detail) { buildTabs(detail) }
     val yt = detail.seasons.isNotEmpty()
     var sel by rememberSaveable(detail.id) { mutableIntStateOf(-1) }

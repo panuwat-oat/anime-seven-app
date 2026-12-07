@@ -23,9 +23,8 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
+import local.animeseven.ui.components.AppSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,12 +69,7 @@ fun SkipSheet(slug: String, durationSec: Double, onDismiss: () -> Unit) {
     var intro by remember { mutableIntStateOf(initial.introEnd.toInt()) }
     var outro by remember { mutableIntStateOf(initial.outroSkip.toInt()) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = surface2,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-    ) {
+    AppSheet(onDismiss, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
         Column(Modifier.padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 18.dp)) {
             Text("เวลาข้าม OP / ED", color = text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(

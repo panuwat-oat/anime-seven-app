@@ -1,5 +1,11 @@
 package local.animeseven.ui.components
 
+import local.animeseven.tv.requestWhenReady
+import local.animeseven.tv.isTv
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,8 +55,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -630,12 +634,7 @@ data class CardMenuOption(val icon: ImageVector, val label: String, val danger: 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CardMenuSheet(thumb: ThumbSpec, title: String, status: String, options: List<CardMenuOption>, onDismiss: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = surface2,
-        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-    ) {
+    AppSheet(onDismiss, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 10.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
@@ -649,9 +648,11 @@ fun CardMenuSheet(thumb: ThumbSpec, title: String, status: String, options: List
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(line))
-            options.forEach { o ->
+            val first = remember { FocusRequester() }
+            if (LocalContext.current.isTv) LaunchedEffect(Unit) { first.requestWhenReady() }
+            options.forEachIndexed { i, o ->
                 Row(
-                    Modifier.fillMaxWidth().height(50.dp).clickable(role = Role.Button, onClick = o.onClick).padding(horizontal = 18.dp),
+                    Modifier.fillMaxWidth().height(50.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier).clickable(role = Role.Button, onClick = o.onClick).padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
