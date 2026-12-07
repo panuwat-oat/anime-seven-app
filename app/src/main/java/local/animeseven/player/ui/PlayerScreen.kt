@@ -13,6 +13,9 @@ import local.animeseven.tv.remoteAction
 import local.animeseven.tv.RemoteBack
 import local.animeseven.tv.RemoteAction
 import local.animeseven.tv.isTv
+import local.animeseven.container
+import local.animeseven.sync.SyncPill
+import local.animeseven.sync.rememberSyncPillMode
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -166,6 +169,7 @@ fun PlayerScreen(
     onOpenWeb: (String) -> Unit,
     onFullscreen: () -> Unit,
     onOpenSeries: () -> Unit,
+    onConnectSync: () -> Unit,
     fullscreenForced: Boolean = false,
     /** TV only: takes the handler that gets the remote's keys first. */
     onRemote: (((KeyEvent) -> Boolean) -> Unit)? = null,
@@ -277,6 +281,8 @@ fun PlayerScreen(
         }
     }
     val hideControls = { overlay = false }
+    val syncAlert = LocalContext.current.container.syncAlert
+    val syncPill = rememberSyncPillMode(syncAlert)
 
     val video: @Composable BoxScope.() -> Unit = {
         val yt = vm.player as? YouTubePlayer
@@ -423,6 +429,22 @@ fun PlayerScreen(
                             compact = watch,
                         )
                     }
+                }
+
+                // sync does not work: bottom left, clear of the skip pill, the up-next card and the control bar
+                val smallVideo = watch || layout != PlayerLayout.Overlay
+                val bar = overlay && !locked && !panel
+                if (!(smallVideo && ui.upNext != null)) {
+                    SyncPill(
+                        syncAlert, syncPill,
+                        Modifier.align(Alignment.BottomStart).padding(
+                            if (smallVideo) PaddingValues(start = 10.dp, end = 10.dp, bottom = if (bar) 60.dp else 12.dp)
+                            else safeInsets(start = 20.dp, bottom = if (bar) 124.dp else 76.dp),
+                        ),
+                        interactive = onRemote == null && !locked,
+                        small = smallVideo && bar,
+                        onConnect = onConnectSync,
+                    )
                 }
 
                 var shownUpNext by remember { mutableStateOf<UpNext?>(null) }

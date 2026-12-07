@@ -186,7 +186,7 @@ fun HomeScreen(
         SyncChip(sync, onClick = {
             when (sync) {
                 is SyncState.Off -> onOpenSettings()
-                else -> vm.pull()
+                else -> vm.syncNow()
             }
         })
     }
@@ -297,7 +297,7 @@ fun HomeScreen(
             val listState = rememberLazyListState()
             val seen = remember(filter) { HashSet<String>() }
             Column(Modifier.fillMaxSize()) {
-                HomeTopBar(sync, onSync = { if (sync is SyncState.Off) onOpenSettings() else vm.pull() }, onSearch = onOpenSearch)
+                HomeTopBar(sync, onSync = { if (sync is SyncState.Off) onOpenSettings() else vm.syncNow() }, onSearch = onOpenSearch)
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -356,20 +356,18 @@ fun HomeScreen(
             }
         }
 
-        // floating pills above the tab bar: sync error, "moved to finished" (undo), new episodes
+        // floating pills above the tab bar: "moved to finished" (undo), new episodes
         val lastToast = remember { mutableStateOf<NewEpToast?>(null) }
         if (newToast != null) lastToast.value = newToast
         val lastUndo = remember { mutableStateOf<Pair<String, String>?>(null) }
         if (finishUndo != null) lastUndo.value = finishUndo
         val enter = fadeIn(tween(Motion.Medium, easing = Motion.Enter)) + slideInVertically(tween(Motion.Medium, easing = Motion.Enter)) { if (reduced) 0 else toastPx }
         val exit = fadeOut(tween(Motion.Fast, easing = Motion.Exit)) + slideOutVertically(tween(Motion.Fast, easing = Motion.Exit)) { if (reduced) 0 else toastPx }
-        val busy = sync is SyncState.Error || finishUndo != null || newToast != null
+        val busy = finishUndo != null || newToast != null
         androidx.compose.runtime.SideEffect { HomeToasts.busy.value = busy }
         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { HomeToasts.busy.value = false } }
-        Column(Modifier.align(Alignment.BottomCenter)) {
-            AnimatedVisibility(visible = sync is SyncState.Error, enter = enter, exit = exit) {
-                SyncToast(onRetry = vm::pull, modifier = Modifier.padding(16.dp))
-            }
+        val syncBar by c.syncAlert.bar.collectAsStateWithLifecycle() // sits below these
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = if (syncBar != null) 76.dp else 0.dp)) {
             AnimatedVisibility(visible = finishUndo != null, enter = enter, exit = exit) {
                 lastUndo.value?.let { (slug, title) ->
                     FinishedToast(title, onUndo = {
@@ -475,21 +473,6 @@ private fun HomeTopBar(sync: SyncState, onSync: () -> Unit, onSearch: () -> Unit
             }
         }
         IconButton(onSearch, Modifier.size(48.dp)) { Icon(Icons.Outlined.Search, "ค้นหา", tint = text) }
-    }
-}
-
-@Composable
-private fun SyncToast(onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(surface2.copy(alpha = 0.96f))
-            .border(1.dp, err.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
-            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(18.dp), tint = err)
-        Text("ดึงประวัติไม่ได้ — ใช้ข้อมูลในเครื่องไปก่อน", color = text, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
-        AppButton("ลองใหม่", onRetry, Modifier.height(36.dp), style = ButtonStyle.Secondary)
     }
 }
 

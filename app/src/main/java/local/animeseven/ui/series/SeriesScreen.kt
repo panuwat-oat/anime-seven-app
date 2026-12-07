@@ -222,6 +222,7 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
     val downloadable = !detail.youtube && slug.isNotEmpty() && eps.isNotEmpty()
     val online = rememberOnline()
     val snackbar = remember { SnackbarHostState() }
+    val syncBar by c.syncAlert.bar.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var selecting by remember(detail.id) { mutableStateOf(false) }
     var selected by remember(detail.id) { mutableStateOf<Set<Int>>(emptySet()) }
@@ -454,6 +455,10 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
         }
 
         if (selecting) {
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                c.syncAlert.covered.value = true
+                onDispose { c.syncAlert.covered.value = false }
+            }
             val manualHeld = Downloads.manualBytes(c)
             val limit = Downloads.cacheLimitBytes(c)
             val perEp = DownloadBudget.perEp(slug, dl)
@@ -472,7 +477,7 @@ private fun SeriesContent(detail: SeriesDetail, inline: Boolean, onBack: (() -> 
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = if (selecting) 170.dp else 16.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = if (selecting) 170.dp else if (syncBar != null) 92.dp else 16.dp),
         ) { data ->
             Snackbar(
                 data, shape = RoundedCornerShape(10.dp), containerColor = surface3, contentColor = text,

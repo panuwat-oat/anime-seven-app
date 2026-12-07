@@ -43,6 +43,7 @@ import local.animeseven.sync.OkHttpGitHubApi
 import local.animeseven.sync.HistoryPushWorker
 import local.animeseven.sync.HistoryStore
 import local.animeseven.sync.SecretStore
+import local.animeseven.sync.SyncAlert
 import java.io.File
 
 /** Single place that builds the app's long-lived objects. Get it with `context.container`. */
@@ -67,6 +68,7 @@ class AppContainer(val app: Application) {
     val history = HistoryStore(app)
     val secrets = SecretStore(app)
     val gist = GistSync(history, secrets, okHttp, scope)
+    val syncAlert = SyncAlert(gist, scope, tv = app.isTv)
     val prefs = AppPrefs(app)
     /** 123-hdr: dub / sub pick per series (device-local). */
     val hdrServer = HdrServerChoice(app)

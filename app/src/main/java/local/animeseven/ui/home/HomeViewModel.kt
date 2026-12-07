@@ -145,24 +145,14 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** Called on every ON_RESUME: pull the gist (other devices may have moved on). */
+    /** Called on every ON_RESUME. The history itself is kept fresh by GistSync.pollLoop. */
     fun onResume() {
-        pull()
         checkNewEpisodes()
         if (_web.value is WebState.Error) loadWeb()
     }
 
-    fun pull() {
-        c.scope.launch {
-            try {
-                c.gist.pull()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // reflected in gist.state (Error) -> toast with retry
-            }
-        }
-    }
+    /** Cloud button. A failure shows through [AppContainer.syncAlert]. */
+    fun syncNow() = c.syncAlert.retry()
 
     private companion object {
         const val CHECK_EVERY_MS = 10 * 60_000L

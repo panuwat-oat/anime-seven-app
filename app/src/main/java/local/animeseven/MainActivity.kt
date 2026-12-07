@@ -53,6 +53,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -70,6 +72,9 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import local.animeseven.sync.SyncAlertBar
+import local.animeseven.sync.SyncPill
+import local.animeseven.sync.rememberSyncPillMode
 import local.animeseven.ui.downloads.DownloadsScreen
 import local.animeseven.ui.home.HomeScreen
 import local.animeseven.ui.search.SearchScreen
@@ -184,13 +189,15 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Brings the running app forward as it is, closing the player above it. */
+        fun frontIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
         const val EXTRA_OPEN_SERIES = "openSeries"
 
         /** Brings the running app forward on the series page [seriesId] (anything above it, e.g. the player, is closed). */
         fun openSeriesIntent(context: Context, seriesId: Int): Intent =
-            Intent(context, MainActivity::class.java)
-                .putExtra(EXTRA_OPEN_SERIES, seriesId)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            frontIntent(context).putExtra(EXTRA_OPEN_SERIES, seriesId)
     }
 }
 
@@ -211,6 +218,9 @@ private fun AppRoot(pendingSeries: Int?, onPendingConsumed: () -> Unit) {
             onPendingConsumed()
         }
     }
+    val syncAlert = LocalContext.current.container.syncAlert
+    val connect by syncAlert.connectRequested.collectAsState()
+    LaunchedEffect(connect) { if (connect) nav.goTab("settings") }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val wide = LocalConfiguration.current.screenWidthDp >= 600
@@ -297,7 +307,10 @@ private fun AppRoot(pendingSeries: Int?, onPendingConsumed: () -> Unit) {
         // margins: some TVs cut off the picture's edges
         Column(Modifier.fillMaxSize().background(bg).padding(horizontal = 20.dp, vertical = 10.dp)) {
             if (!onSeries) TvTopBar(tabs.filter { it.route != DOWNLOADS_ROUTE }.map { it.route to it.label }, lastTab) { nav.goTab(it) }
-            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                content()
+                SyncPill(syncAlert, rememberSyncPillMode(syncAlert), Modifier.align(Alignment.BottomStart).padding(bottom = 8.dp), interactive = false)
+            }
         }
     } else if (wide) {
         Row(Modifier.fillMaxSize().background(bg)) {
@@ -316,7 +329,10 @@ private fun AppRoot(pendingSeries: Int?, onPendingConsumed: () -> Unit) {
                     )
                 }
             }
-            Box(Modifier.weight(1f).fillMaxSize()) { content() }
+            Box(Modifier.weight(1f).fillMaxSize()) {
+                content()
+                SyncAlertBar(syncAlert, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+            }
         }
     } else {
         Scaffold(
@@ -342,7 +358,10 @@ private fun AppRoot(pendingSeries: Int?, onPendingConsumed: () -> Unit) {
                 }
             },
         ) { padding ->
-            Box(Modifier.padding(padding).fillMaxSize()) { content() }
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                content()
+                SyncAlertBar(syncAlert, Modifier.align(Alignment.BottomCenter).then(if (onSeries) Modifier.navigationBarsPadding() else Modifier))
+            }
         }
     }
 }

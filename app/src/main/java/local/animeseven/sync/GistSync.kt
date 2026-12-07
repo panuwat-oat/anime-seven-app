@@ -54,9 +54,13 @@ class GistSync(
     private var timer: Job? = null
     private var seen: Seen? = null
 
-    /** Failed syncs in a row. */
+    /** Failed pulls / pushes in a row. Apart, because a gist that can be read but not written must not look healthy. */
     @Volatile
-    private var failures = 0
+    private var pullFails = 0
+
+    @Volatile
+    private var pushFails = 0
+    private val failures get() = pullFails + pushFails
 
     /** A stuck request holds the mutex, so give up well before the shared client's 40 s. */
     private val http = okHttp.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
@@ -79,7 +83,11 @@ class GistSync(
             return ConnectResult(false, 0, 0)
         }
         return mutex.withLock {
-            tracked(quiet = false) {
+            val before = _state.value
+            val oldToken = secrets.token
+            val oldGist = secrets.gistId
+            _state.value = SyncState.Syncing
+            try {
                 secrets.token = t
                 secrets.gistId = null
                 val list = gh("GET", "/gists?per_page=100") as? JsonArray ?: JsonArray(emptyList())
@@ -97,8 +105,23 @@ class GistSync(
                 secrets.gistId = (gist["id"] as? JsonPrimitive)?.contentOrNull
                     ?: throw GistSyncException("GitHub response has no gist id")
                 pushLocked()
+                pullFails = 0
+                pushFails = 0
+                lastSync = System.currentTimeMillis()
+                _state.value = SyncState.Idle(lastSync)
                 val live = store.history.value.values.filter { !it.deleted }
                 ConnectResult(existing != null, live.size, live.maxOfOrNull { it.updated } ?: 0L)
+            } catch (e: Throwable) {
+                // the connect sheet shows the error; whatever was connected before stays connected
+                if (oldToken != null && oldGist != null) {
+                    secrets.token = oldToken
+                    secrets.gistId = oldGist
+                    _state.value = before
+                } else {
+                    secrets.clear()
+                    _state.value = SyncState.Off
+                }
+                throw e
             }
         }
     }
@@ -107,22 +130,30 @@ class GistSync(
         timer?.cancel()
         timer = null
         secrets.clear()
+        pullFails = 0
+        pushFails = 0
         _state.value = SyncState.Off
     }
 
-    /** [quiet] = background poll: no "syncing" flicker, errors shown only when they persist. */
-    suspend fun pull(quiet: Boolean = false) {
+    /** Background pull: no "syncing" flicker, errors shown only when they persist. */
+    suspend fun pull() {
         if (secrets.gistId == null) return
-        val remote = mutex.withLock { tracked(quiet) { pullLocked() } } ?: return
+        val remote = mutex.withLock { tracked(quiet = true, push = false) { pullLocked() } }
+        // GitHub answers again: send what failed to go out
+        if (pushFails > 0) return schedulePush(true)
         // self-heal: the app was killed before a push, or another device overwrote ours
-        if (isAhead(store.history.value, remote)) schedulePush(false)
+        if (remote != null && isAhead(store.history.value, remote)) schedulePush(false)
     }
 
     /** Poll for other devices' progress until cancelled (run while the app is on screen). Starts with a pull. */
     suspend fun pollLoop() {
+        // a failure from while the app was in the background says nothing about now
+        pullFails = 0
+        pushFails = 0
+        if (_state.value is SyncState.Error) _state.value = if (secrets.gistId != null) SyncState.Idle(lastSync) else SyncState.Off
         while (true) {
             try {
-                pull(quiet = true)
+                pull()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -132,13 +163,22 @@ class GistSync(
         }
     }
 
-    /** [base], doubled per failure in a row up to [BACKOFF_MAX_MS]. */
-    private fun backoff(base: Long): Long = (base shl failures.coerceAtMost(5)).coerceAtMost(maxOf(base, BACKOFF_MAX_MS))
+    /** [base]; a quick second try after the first failure, then doubled per failure up to [BACKOFF_MAX_MS]. */
+    private fun backoff(base: Long): Long = when (val n = failures) {
+        0 -> base
+        1 -> minOf(base, QUICK_RETRY_MS)
+        else -> (base shl (n - 1).coerceAtMost(5)).coerceAtMost(maxOf(base, BACKOFF_MAX_MS))
+    }
 
     /** Pull first (don't clobber another device), then PATCH the merged history. */
-    suspend fun push() {
+    suspend fun push() = push(quiet = true)
+
+    /** The user asked for it: pull + push, with "syncing" and any error shown at once. */
+    suspend fun syncNow() = push(quiet = false)
+
+    private suspend fun push(quiet: Boolean) {
         if (secrets.gistId == null) return
-        mutex.withLock { tracked(quiet = true) { pushLocked() } }
+        mutex.withLock { tracked(quiet, push = true) { pushLocked() } }
     }
 
     /** Throttled push (15 s, longer while GitHub fails) while watching; [now] = immediately (episode end / delete / skip change). */
@@ -200,20 +240,22 @@ class GistSync(
         mapOf(GIST_FILE to JsonObject(mapOf("content" to JsonPrimitive(historyToString(store.history.value))))),
     )
 
-    private suspend fun <T> tracked(quiet: Boolean, block: suspend () -> T): T {
+    private suspend fun <T> tracked(quiet: Boolean, push: Boolean, block: suspend () -> T): T {
         val before = _state.value
         if (!quiet) _state.value = SyncState.Syncing
         try {
             val r = block()
-            failures = 0
+            pullFails = 0
+            if (push) pushFails = 0
+            if (pushFails >= SHOW_ERROR_AFTER && secrets.gistId != null) return r // readable, still not writable
             lastSync = System.currentTimeMillis()
             _state.value = if (secrets.gistId != null) SyncState.Idle(lastSync) else SyncState.Off // disconnected meanwhile
             return r
         } catch (e: CancellationException) {
-            _state.value = if (secrets.gistId == null) SyncState.Off else if (quiet) before else SyncState.Idle(lastSync)
+            _state.value = if (secrets.gistId == null) SyncState.Off else if (quiet || before is SyncState.Error) before else SyncState.Idle(lastSync)
             throw e
         } catch (e: Exception) {
-            failures++
+            if (push) pushFails++ else pullFails++
             if (quiet && secrets.gistId == null) _state.value = SyncState.Off
             else if (!quiet || failures >= SHOW_ERROR_AFTER) _state.value = SyncState.Error(e.message ?: e.javaClass.simpleName)
             throw e
@@ -251,7 +293,7 @@ class GistSync(
                 resp.body?.string().orEmpty()
             }
         } catch (e: IOException) {
-            throw GistSyncException("เน็ตต่อ GitHub ไม่ได้")
+            throw GistSyncException(NO_NETWORK)
         }
     }
 
@@ -272,24 +314,26 @@ class GistSync(
                 if (text.isEmpty()) JsonObject(emptyMap()) else Json.parseToJsonElement(text)
             }
         } catch (e: IOException) {
-            throw GistSyncException("เน็ตต่อ GitHub ไม่ได้")
+            throw GistSyncException(NO_NETWORK)
         }
     }
 
-    private companion object {
-        const val API = "https://api.github.com"
-        const val GIST_FILE = "anime-seven-history.json"
-        const val DESCRIPTION = "anime-seven-helper history"
+    companion object {
+        const val NO_NETWORK = "เน็ตต่อ GitHub ไม่ได้"
+        private const val API = "https://api.github.com"
+        private const val GIST_FILE = "anime-seven-history.json"
+        private const val DESCRIPTION = "anime-seven-helper history"
 
         /** 15 s = 240 PATCH/h while watching; GitHub allows about 500 content writes an hour. */
-        const val THROTTLE_MS = 15_000L
+        private const val THROTTLE_MS = 15_000L
 
         /** Conditional GET: an unchanged gist costs no rate limit. */
-        const val POLL_MS = 20_000L
-        const val BACKOFF_MAX_MS = 120_000L
+        private const val POLL_MS = 20_000L
+        private const val QUICK_RETRY_MS = 5_000L
+        private const val BACKOFF_MAX_MS = 60_000L
 
         /** Background syncs report an error only from this many failures in a row. */
-        const val SHOW_ERROR_AFTER = 3
-        val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+        private const val SHOW_ERROR_AFTER = 2
+        private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }

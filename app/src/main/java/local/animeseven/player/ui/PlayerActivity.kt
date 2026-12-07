@@ -125,6 +125,7 @@ class PlayerActivity : ComponentActivity() {
                     onBack = { if (fullscreenForced && !forcedByPref) exitForcedFullscreen() else finish() },
                     onFullscreen = ::enterForcedFullscreen,
                     onOpenSeries = ::openSeriesPage,
+                    onConnectSync = ::openSyncSettings,
                     onOpenWeb = { url ->
                         try {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -185,6 +186,13 @@ class PlayerActivity : ComponentActivity() {
     private fun openSeriesPage() {
         val id = vm.seriesId
         if (id > 0) startActivity(MainActivity.openSeriesIntent(this, id))
+        finish()
+    }
+
+    /** The sync pill's "ตั้งค่า" (token expired): close the player and open the connect sheet. */
+    private fun openSyncSettings() {
+        container.syncAlert.connectRequested.value = true
+        startActivity(MainActivity.frontIntent(this))
         finish()
     }
 

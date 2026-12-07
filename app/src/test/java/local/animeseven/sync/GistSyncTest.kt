@@ -34,11 +34,16 @@ private const val FILE = "anime-seven-history.json"
 private class GistServer(@Volatile var content: String) : Interceptor {
     val calls = CopyOnWriteArrayList<String>()
     @Volatile var offline = false
+    @Volatile var readOnly = false
     @Volatile private var rev = 0
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val req = chain.request()
         if (offline) { calls.add("FAIL"); throw IOException("offline") }
+        if (readOnly && req.method == "PATCH") {
+            calls.add("DENIED")
+            return Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("x").code(403).body("{}".toResponseBody()).build()
+        }
         val etag = "\"r$rev\""
         val unchanged = req.method == "GET" && req.header("If-None-Match") == etag
         calls.add(if (unchanged) "304" else req.method)
@@ -82,13 +87,13 @@ class GistSyncTest {
         server.content = """{"a":{"ep":4,"updated":1000,"watched":[3]}}"""
         val s = store("""{"a":{"ep":5,"updated":2000,"watched":[4]}}""")
         val g = sync(s)
-        g.pull(quiet = true)
+        g.pull()
         until("heal push") { server.count("PATCH") == 1 }
         val sent = parseHistory(server.content)["a"]!!
         assertEquals(5, sent.ep)
         assertEquals(listOf(3, 4), sent.watched)
-        g.pull(quiet = true)
-        g.pull(quiet = true)
+        g.pull()
+        g.pull()
         delay(400)
         assertEquals(1, server.count("PATCH"))
         assertTrue(server.count("304") >= 1)
@@ -104,6 +109,43 @@ class GistSyncTest {
         server.offline = false
         until("retry") { server.count("PATCH") == 1 }
         assertEquals(1, parseHistory(server.content)["a"]!!.ep)
+    }
+
+    @Test fun readableButNotWritableGistIsAnErrorUntilAPushGoesThrough() = runBlocking {
+        val s = store("{}")
+        val g = sync(s)
+        server.readOnly = true
+        s.update("a", mapOf("ep" to num(1)), pushNow = true)
+        until("second refusal") { server.count("DENIED") >= 2 && g.state.value is SyncState.Error }
+        g.pull()
+        assertTrue("a good read does not hide it", g.state.value is SyncState.Error)
+        server.readOnly = false
+        g.pull()
+        until("sent") { server.count("PATCH") == 1 && g.state.value is SyncState.Idle }
+    }
+
+    @Test fun manualSyncShowsItsErrorAtOnce() = runBlocking {
+        val g = sync(store("{}"))
+        server.offline = true
+        runCatching { g.syncNow() }
+        assertEquals(SyncState.Error(GistSync.NO_NETWORK), g.state.value)
+    }
+
+    @Test fun problemStaysWhileRetryingAndOnlyARealSyncCountsAsRecovered() {
+        val bad = nextHealth(SyncHealth.Good(), SyncState.Error(GistSync.NO_NETWORK), 1000) as SyncHealth.Bad
+        assertEquals(bad, nextHealth(bad, SyncState.Syncing, 2000))
+        assertEquals(1000L, (nextHealth(bad, SyncState.Error("GitHub 500"), 3000) as SyncHealth.Bad).sinceMs)
+        assertEquals(SyncHealth.Good(recovered = true), nextHealth(bad, SyncState.Idle(4000), 4000))
+        assertEquals(SyncHealth.Good(recovered = false), nextHealth(bad, SyncState.Idle(500), 4000))
+        assertEquals(SyncHealth.Good(), nextHealth(bad, SyncState.Off, 4000))
+    }
+
+    @Test fun causeSaysWhetherANewTokenIsNeeded() {
+        assertTrue(syncCauseOf("GitHub 401: Bad credentials").reconnect)
+        assertTrue(syncCauseOf("GitHub 404: Not Found").reconnect)
+        assertFalse(syncCauseOf("GitHub 403: rate limit").reconnect)
+        assertEquals("GitHub ไม่ตอบ (502)", syncCauseOf("GitHub raw 502").short)
+        assertFalse(syncCauseOf(GistSync.NO_NETWORK).reconnect)
     }
 
     @Test fun pushSkipsThePatchWhenTheGistAlreadyMatches() = runBlocking {

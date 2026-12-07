@@ -97,6 +97,13 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {
     val statuses by c.prefetchStatus.statuses.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { c.prefetchStatus.refreshTotal() }
     var showConnect by remember { mutableStateOf(false) }
+    val connectRequested by c.syncAlert.connectRequested.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(connectRequested) {
+        if (connectRequested) {
+            showConnect = true
+            c.syncAlert.connectRequested.value = false
+        }
+    }
     var showClear by remember { mutableStateOf(false) }
     var showClearStats by remember { mutableStateOf(false) }
     val collecting by c.stats.collecting.collectAsStateWithLifecycle()
@@ -139,7 +146,7 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {
                     onClick = {
                         scope.launch {
                             try {
-                                c.gist.push()
+                                c.gist.syncNow()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {

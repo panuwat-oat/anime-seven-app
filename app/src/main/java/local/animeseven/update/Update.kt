@@ -1,5 +1,6 @@
 package local.animeseven.update
 
+import local.animeseven.container
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -451,11 +452,12 @@ fun UpdateToast() {
     val info by checker.info.collectAsState()
     val v = info ?: return
     val homeBusy by local.animeseven.ui.home.HomeToasts.busy.collectAsState()
+    val syncBar by ctx.container.syncAlert.bar.collectAsState()
     val reduced = local.animeseven.ui.theme.rememberReducedMotion()
     val slidePx = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         androidx.compose.animation.AnimatedVisibility(
-            visible = show && !homeBusy,
+            visible = show && !homeBusy && syncBar == null,
             enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(250, easing = local.animeseven.ui.theme.Motion.Enter)) +
                 androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(250, easing = local.animeseven.ui.theme.Motion.Enter)) { if (reduced) 0 else slidePx },
             exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150, easing = local.animeseven.ui.theme.Motion.Exit)) +
