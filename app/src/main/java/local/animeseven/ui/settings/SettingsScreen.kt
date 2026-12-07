@@ -286,7 +286,7 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {
             },
             confirmButton = {
                 TextButton({
-                    c.history.replaceAll(emptyMap())
+                    c.history.clearLocal()
                     showClear = false
                 }) { Text("ล้างประวัติ", color = err, fontWeight = FontWeight.SemiBold) }
             },

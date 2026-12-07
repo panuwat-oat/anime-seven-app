@@ -96,6 +96,15 @@ fun mergeHist(a: Map<String, Record>, b: Map<String, Record>): Map<String, Recor
     return out
 }
 
+/**
+ * True when [local] holds something [remote] lacks (missing series, newer record, newer skip, extra watched
+ * episode), i.e. a push is still owed. Ties never count, so two devices cannot push back and forth forever.
+ */
+fun isAhead(local: Map<String, Record>, remote: Map<String, Record>): Boolean = local.any { (slug, l) ->
+    val r = remote[slug] ?: return@any true
+    l.updated > r.updated || l.skipT > r.skipT || (!l.deleted && !r.deleted && !r.watched.containsAll(l.watched))
+}
+
 /** Port of resumeTarget. */
 fun resumeTarget(r: Record): ResumeTarget =
     if (r.done && r.nextUrl != null) ResumeTarget(r.ep + 1, r.nextUrl, 0.0)

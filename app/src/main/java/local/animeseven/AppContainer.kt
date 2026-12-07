@@ -1,13 +1,16 @@
 package local.animeseven
 
 import local.animeseven.tv.isTv
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.SimpleCache
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,6 +40,7 @@ import local.animeseven.stats.StatsStore
 import local.animeseven.sync.EventSync
 import local.animeseven.sync.GistSync
 import local.animeseven.sync.OkHttpGitHubApi
+import local.animeseven.sync.HistoryPushWorker
 import local.animeseven.sync.HistoryStore
 import local.animeseven.sync.SecretStore
 import java.io.File
@@ -116,12 +120,37 @@ class AppContainer(val app: Application) {
                 stats.flush()
             }
         }
+        syncWhileOnScreen()
         YtCatalog.init(app, okHttp, scope)
         FourHdCatalog.init(app, okHttp, scope)
         HdrCatalog.init(app, okHttp, scope)
         FairyCatalog.init(app, okHttp, scope)
         Prefetch.start(this)
         Downloads.resumeAtStart(this)
+    }
+
+    /** Any activity started = poll the history gist; the last one stopped = make sure our own progress gets out. */
+    private fun syncWhileOnScreen() {
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            private var started = 0
+            private var poll: Job? = null
+
+            override fun onActivityStarted(activity: Activity) {
+                if (started++ == 0) poll = scope.launch { gist.pollLoop() }
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                if (--started > 0) return
+                poll?.cancel()
+                if (secrets.gistId != null) HistoryPushWorker.enqueue(app)
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
     }
 }
 

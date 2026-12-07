@@ -237,6 +237,7 @@ class PlayerViewModel(
         watchTime.resetTicks()
         playLogged = false
         endLogged = false
+        lastSaved = null
         loadJob?.cancel()
         cancelUpNext()
         introJob?.cancel()
@@ -596,13 +597,36 @@ class PlayerViewModel(
         slowHintPillId = pillSeq
     }
 
+    /** (ep, pos, dur) of the last save; a paused player must not re-save it over newer progress pulled from another device. */
+    private var lastSaved: Triple<Int, Double, Double>? = null
+
+    /** ep + url + nextUrl of the episode on screen: the stored record may meanwhile be another device's episode. */
+    private fun episodePatch(): Map<String, JsonElement> {
+        val ep = _ui.value.ep
+        val cur = eps.firstOrNull { it.ep == ep } ?: return emptyMap()
+        val nextN = neighbourEp(eps.map { it.ep }, ep, true)
+        return mapOf(
+            "ep" to num(ep),
+            "url" to JsonPrimitive(cur.url),
+            "nextUrl" to (eps.firstOrNull { it.ep == nextN }?.url?.let { JsonPrimitive(it) } ?: JsonNull),
+        )
+    }
+
     /** Write pos/dur (and done+watched past 90%). No-op until playback has a real position. */
     fun saveProgress(pushNow: Boolean) {
         if (_ui.value.phase != Phase.Ready) return
         val pos = posSec()
         val dur = durSec()
         if (pos <= 0.0 || dur <= 0.0) return
-        val patch = HashMap<String, JsonElement>()
+        val key = Triple(_ui.value.ep, floor(pos), floor(dur))
+        if (key == lastSaved) {
+            if (pushNow) history.requestPush()
+            return
+        }
+        lastSaved = key
+        val patch = HashMap<String, JsonElement>(episodePatch())
+        // the record moved to another device's episode: its "done" is not ours
+        if (history.history.value[slug]?.ep != _ui.value.ep) patch["done"] = JsonPrimitive(false)
         patch["pos"] = num(floor(pos))
         patch["dur"] = num(floor(dur))
         if (pos / dur > 0.9) {
@@ -625,7 +649,7 @@ class PlayerViewModel(
         logEpEnd(100)
         val ep = _ui.value.ep
         history.markWatched(slug, ep)
-        history.update(slug, mapOf("done" to JsonPrimitive(true)), pushNow = true)
+        history.update(slug, episodePatch() + ("done" to JsonPrimitive(true)), pushNow = true)
         if (skip.onEnded() == SkipController.Action.NextEpisode) onNextReached()
     }
 

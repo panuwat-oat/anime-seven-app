@@ -40,9 +40,19 @@ class HistoryStore(private val file: File) {
         mutate(true) { deleteIn(it, slug, System.currentTimeMillis()) }
     }
 
-    /** Used by sync after merging; does not trigger a push. */
-    fun replaceAll(map: Map<String, Record>) {
-        mutate(null) { map }
+    /** Used by sync: merge what the gist holds, under the lock so a save made meanwhile is never lost. No push. */
+    fun mergeRemote(remote: Map<String, Record>) {
+        mutate(null) { mergeHist(it, remote) }
+    }
+
+    /** Settings "ล้างประวัติในเครื่องนี้": local only, the gist keeps everything. */
+    fun clearLocal() {
+        mutate(null) { emptyMap() }
+    }
+
+    /** Send whatever is still waiting right away (leaving the player with nothing new to save). */
+    fun requestPush() {
+        onChange?.invoke(true)
     }
 
     private fun mutate(push: Boolean?, f: (Map<String, Record>) -> Map<String, Record>) {
