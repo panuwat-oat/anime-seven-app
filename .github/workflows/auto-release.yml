@@ -1,0 +1,26 @@
+name: auto-release
+# A code push to master here or in anime-seven-desktop releases both apps (tools/auto-release.sh).
+# Put [skip ci] in the commit message to push without releasing.
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["catalog/**", "docs/**", "tools/**", ".github/**", "**.md", "app/src/test/**", "app/src/main/assets/*.json"]
+  workflow_dispatch: # also started by anime-seven-desktop
+concurrency: auto-release # one at a time; pushes made meanwhile share the next run
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+    steps:
+      - name: Check the token
+        run: '[ -n "$GH_TOKEN" ] || { echo "::error::secret RELEASE_TOKEN is not set"; exit 1; }'
+      - name: Wait for the matching push to the other repo
+        run: sleep 300
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+      - run: tools/auto-release.sh

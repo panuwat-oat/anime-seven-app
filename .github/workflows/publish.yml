@@ -1,8 +1,4 @@
-# Builds the signed APK and creates a DRAFT release vX. tools/release-ci.sh (in the helper project) starts this
-# together with the desktop workflow and publishes both drafts only when both succeeded, so the two sides ship
-# the same version at the same time.
-# Secrets (set by the owner, never committed): ANDROID_KEYSTORE_B64, ANIME_SEVEN_STORE_PASSWORD,
-# ANIME_SEVEN_KEY_ALIAS, ANIME_SEVEN_KEY_PASSWORD.
+# Builds the signed APK and publishes release vX. Started by tools/auto-release.sh, with the same version as desktop.
 name: release
 
 on:
@@ -84,14 +80,14 @@ jobs:
           grep -qi "SHA-256 digest: $CERT_SHA256" certs.txt || { echo "APK is signed with a different key"; exit 1; }
           mkdir -p dist && cp "$APK" "dist/anime-seven-$VER.apk"
 
-      - name: Draft release
+      - name: Release
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
         run: |
           printf '%s\n' "$NOTES" > notes.md
-          gh release create "v$VER" "dist/anime-seven-$VER.apk" --draft --target "$GITHUB_SHA" \
+          gh release create "v$VER" "dist/anime-seven-$VER.apk" --latest --target "$GITHUB_SHA" \
             --title "v$VER" --notes-file notes.md
 
       - name: Remove key
