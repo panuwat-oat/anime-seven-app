@@ -14,6 +14,8 @@ class YtCatalogAssetTest {
         assertEquals("ภาค 2 ตอน 1", d.episodes[24].label)
         val rz = p[1].first
         assertEquals("yt-re-zero", rz.slug)
-        assertEquals(listOf(26, 25, 16, 19), rz.episodes.groupBy { it.season }.values.map { it.size })
+        assertEquals(listOf(26, 25, 16), rz.episodes.groupBy { it.season }.values.map { it.size })
+        assertEquals(25, rz.episodes.count { it.opEnd != null })
+        assertEquals(19, rz.episodes.count { it.edBeforeEnd!! > 0 })
     }
 }

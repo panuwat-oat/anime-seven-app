@@ -5,7 +5,8 @@ So: find a long (>=60 s) stretch of audio shared by two episodes -> that is the 
 slide that reference over every episode to find where it starts.
 
 Input: 8 kHz mono WAVs named <videoId>.wav (see fetch steps in the commit/CLAUDE.md).
-Usage: python tools/detect_op_ed.py <wav_dir> [--write]   (--write updates catalog/youtube.json)
+Usage: python tools/detect_op_ed.py <wav_dir> [--series=dr-stone] [--write]   (--write updates catalog/youtube.json)
+Do not --write re-zero: its values were corrected by eye (songs play over the story, scenes follow the credits).
 """
 import json
 import sys
@@ -155,7 +156,8 @@ def main():
     wav_dir = Path(sys.argv[1])
     write = "--write" in sys.argv
     cat = json.loads(CATALOG.read_text(encoding="utf-8"))
-    series = cat["series"][0]
+    key = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--series=")), "dr-stone")
+    series = next(s for s in cat["series"] if s["key"] == key)
     result = {}
     for season in series["seasons"]:
         vids = [v["id"] for v in season["videos"]]
