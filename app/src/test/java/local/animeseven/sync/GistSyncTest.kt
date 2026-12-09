@@ -75,8 +75,10 @@ class GistSyncTest {
     } as SharedPreferences
 
     private fun store(json: String) = HistoryStore(File(root, "h.json").apply { writeText(json) })
+    /** The router owns store.onChange in the app; here the gist stands in for it. */
     private fun sync(s: HistoryStore) =
         GistSync(s, SecretStore(prefs), OkHttpClient.Builder().addInterceptor(server).build(), scope, throttleMs = 100)
+            .also { g -> s.onChange = { now -> g.schedulePush(now) } }
 
     private suspend fun until(what: String, ok: () -> Boolean) {
         repeat(100) { if (ok()) return; delay(50) }

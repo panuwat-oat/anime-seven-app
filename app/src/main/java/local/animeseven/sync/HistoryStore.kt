@@ -17,7 +17,7 @@ class HistoryStore(private val file: File) {
     private val _history = MutableStateFlow(load())
     val history: StateFlow<Map<String, Record>> = _history.asStateFlow()
 
-    /** Set by GistSync: called after a local change; arg = push immediately (else throttled). */
+    /** Set by SyncRouter: called after a local change; arg = push immediately (else throttled). */
     @Volatile
     var onChange: ((pushNow: Boolean) -> Unit)? = null
 

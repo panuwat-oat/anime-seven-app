@@ -94,7 +94,7 @@ fun nextHealth(prev: SyncHealth, state: SyncState, now: Long): SyncHealth = when
 }
 
 /** "Sync does not work" for the whole app: a bar on every page, a pill over the video. */
-class SyncAlert(private val gist: GistSync, private val scope: CoroutineScope, tv: Boolean) {
+class SyncAlert(private val gist: HistorySync, private val scope: CoroutineScope, tv: Boolean) {
     private val _health = MutableStateFlow<SyncHealth>(SyncHealth.Good())
     val health: StateFlow<SyncHealth> = _health.asStateFlow()
 

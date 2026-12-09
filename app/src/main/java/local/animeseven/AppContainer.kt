@@ -39,6 +39,11 @@ import local.animeseven.stats.GenreStore
 import local.animeseven.stats.StatsStore
 import local.animeseven.sync.EventSync
 import local.animeseven.sync.GistSync
+import local.animeseven.sync.SyncRouter
+import local.animeseven.sync.firebase.FirebaseAuth
+import local.animeseven.sync.firebase.FirebaseConfig
+import local.animeseven.sync.firebase.FirebaseSync
+import local.animeseven.sync.firebase.OkHttpRestApi
 import local.animeseven.sync.OkHttpGitHubApi
 import local.animeseven.sync.HistoryPushWorker
 import local.animeseven.sync.HistoryStore
@@ -68,7 +73,12 @@ class AppContainer(val app: Application) {
     val history = HistoryStore(app)
     val secrets = SecretStore(app)
     val gist = GistSync(history, secrets, okHttp, scope)
-    val syncAlert = SyncAlert(gist, scope, tv = app.isTv)
+    private val restApi = OkHttpRestApi(okHttp)
+    val firebaseAuth = FirebaseAuth(restApi, FirebaseConfig.fromBuildConfig(), secrets)
+    val firebase = FirebaseSync(history, firebaseAuth, restApi, FirebaseConfig.fromBuildConfig().databaseURL.trimEnd('/'), scope)
+    /** History sync for the UI and workers: gist until signed in to Firebase, then Firebase. */
+    val sync = SyncRouter(gist, firebase, firebaseAuth, history, scope)
+    val syncAlert = SyncAlert(sync, scope, tv = app.isTv)
     val prefs = AppPrefs(app)
     /** 123-hdr: dub / sub pick per series (device-local). */
     val hdrServer = HdrServerChoice(app)
@@ -138,13 +148,13 @@ class AppContainer(val app: Application) {
             private var poll: Job? = null
 
             override fun onActivityStarted(activity: Activity) {
-                if (started++ == 0) poll = scope.launch { gist.pollLoop() }
+                if (started++ == 0) poll = scope.launch { sync.liveLoop() }
             }
 
             override fun onActivityStopped(activity: Activity) {
                 if (--started > 0) return
                 poll?.cancel()
-                if (secrets.gistId != null) HistoryPushWorker.enqueue(app)
+                if (secrets.gistId != null || firebaseAuth.signedIn) HistoryPushWorker.enqueue(app)
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit

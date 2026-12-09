@@ -160,7 +160,7 @@ fun HomeScreen(
     val ctx = LocalContext.current
     val vm: HomeViewModel = viewModel { HomeViewModel(c) }
     val entries by vm.entries.collectAsStateWithLifecycle()
-    val sync by c.gist.state.collectAsStateWithLifecycle()
+    val sync by c.sync.state.collectAsStateWithLifecycle()
     val web by vm.web.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
     val statuses by c.prefetchStatus.statuses.collectAsStateWithLifecycle()

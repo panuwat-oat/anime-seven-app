@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 /** Last word after the app leaves the screen: sends the history even if the process is killed or the phone is offline now. */
 class HistoryPushWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        applicationContext.container.gist.push()
+        applicationContext.container.sync.push()
         Result.success()
     } catch (e: CancellationException) {
         throw e

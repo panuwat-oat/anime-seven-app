@@ -88,7 +88,7 @@ import java.util.Locale
 fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {}) {
     val c = LocalContext.current.container
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val sync by c.gist.state.collectAsStateWithLifecycle()
+    val sync by c.sync.state.collectAsStateWithLifecycle()
     val history by c.history.history.collectAsStateWithLifecycle()
     val autoNext by c.prefs.autoNext.collectAsStateWithLifecycle()
     val rate by c.prefs.playbackRate.collectAsStateWithLifecycle()
@@ -146,7 +146,7 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {
                     onClick = {
                         scope.launch {
                             try {
-                                c.gist.syncNow()
+                                c.sync.syncNow()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {
