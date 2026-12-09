@@ -194,7 +194,7 @@ fun HomeScreen(
     val onDelete: (Entry) -> Unit = { c.history.delete(it.slug) }
     val onToggleFinished: (Entry) -> Unit = { e ->
         val to = !e.record.finished
-        c.history.update(e.slug, mapOf("finished" to JsonPrimitive(to)))
+        c.history.update(e.slug, mapOf("finished" to JsonPrimitive(to)), pushNow = true)
         c.stats.finishSeries(e.slug, to)
         finishUndo = if (to) e.slug to splitTitle(e.record.title ?: e.slug).first else null
     }

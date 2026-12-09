@@ -374,7 +374,7 @@ private fun CodeView(tv: Boolean, s: Stage.Code, onCancel: () -> Unit, onNew: ()
                 buttons(Modifier.padding(top = 16.dp))
             }
             if (dc != null && !dead) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                QrView(dc.verificationUrl, 190.dp)
+                QrView(qrUrl(dc), 190.dp)
                 Text("สแกนด้วยกล้องมือถือ", color = text3, fontSize = 12.5.sp)
             }
         }
@@ -382,7 +382,7 @@ private fun CodeView(tv: Boolean, s: Stage.Code, onCancel: () -> Unit, onNew: ()
         Heading("ล็อกอินด้วยรหัส")
         Text("เปิด $urlText บนมือถือหรือคอมเครื่องอื่น กรอกรหัสนี้ เลือกบัญชี Google แล้วกดอนุญาต", color = text2, fontSize = 13.sp, lineHeight = 19.sp)
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (dc != null && !dead) QrView(dc.verificationUrl, 104.dp)
+            if (dc != null && !dead) QrView(qrUrl(dc), 104.dp)
             Column(Modifier.weight(1f)) {
                 codeBox(21)
                 if (dc != null && !dead) Text("สแกน QR หรือพิมพ์รหัสเอง", color = text3, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
@@ -491,3 +491,7 @@ private fun ResultRow(ok: Boolean, title: String, detail: String) {
         }
     }
 }
+
+/** QR target with the code in it: Google's device page then only asks to confirm the code instead of typing it. */
+internal fun qrUrl(dc: DeviceCode): String =
+    dc.verificationUrl + (if ('?' in dc.verificationUrl) "&" else "?") + "user_code=" + java.net.URLEncoder.encode(dc.userCode, "UTF-8")
