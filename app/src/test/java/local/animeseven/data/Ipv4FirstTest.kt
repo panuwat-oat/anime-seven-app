@@ -1,4 +1,4 @@
-package local.animeseven.sync.firebase
+package local.animeseven.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

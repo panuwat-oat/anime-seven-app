@@ -14,6 +14,7 @@ class AnimeSevenClient(context: Context) {
 
     val http: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(WebViewCookieJar())
+        .dns(Ipv4FirstDns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
