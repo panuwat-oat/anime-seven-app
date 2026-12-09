@@ -118,7 +118,7 @@ class GistSync(
                     secrets.gistId = oldGist
                     _state.value = before
                 } else {
-                    secrets.clear()
+                    secrets.clearGist()
                     _state.value = SyncState.Off
                 }
                 throw e
@@ -129,7 +129,7 @@ class GistSync(
     fun disconnect() {
         timer?.cancel()
         timer = null
-        secrets.clear()
+        secrets.clearGist()
         pullFails = 0
         pushFails = 0
         _state.value = SyncState.Off
