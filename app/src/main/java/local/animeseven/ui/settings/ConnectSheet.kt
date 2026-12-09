@@ -155,7 +155,7 @@ fun ConnectSheet(onDismiss: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                stage = Stage.Code(null, "เน็ตไม่ติด ลองขอรหัสใหม่")
+                stage = Stage.Code(null, "เน็ตไม่ติด ลองขอรหัสใหม่ (${e.javaClass.simpleName})")
             } catch (e: AuthException) {
                 stage = Stage.Code((stage as? Stage.Code)?.code, e.message ?: "ล็อกอินไม่สำเร็จ")
             } catch (e: Exception) {
@@ -176,7 +176,7 @@ fun ConnectSheet(onDismiss: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                error = "เน็ตไม่ติด ลองอีกครั้ง"
+                error = "เน็ตไม่ติด ลองอีกครั้ง (${e.javaClass.simpleName}: ${e.message.orEmpty().take(60)})"
             } catch (e: Exception) {
                 error = e.message ?: "ล็อกอินไม่สำเร็จ"
             } finally {
