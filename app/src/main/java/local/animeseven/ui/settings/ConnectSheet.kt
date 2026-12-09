@@ -58,7 +58,9 @@ import local.animeseven.sync.SyncState
 import local.animeseven.sync.firebase.AuthException
 import local.animeseven.sync.firebase.DeviceCode
 import local.animeseven.sync.firebase.FirebaseConfig
+import local.animeseven.sync.firebase.ConnectStart
 import local.animeseven.sync.firebase.MigrateResult
+import local.animeseven.sync.firebase.connectStart
 import local.animeseven.sync.firebase.RELOGIN_MESSAGE
 import local.animeseven.sync.firebase.googleIdTokenViaCredentialManager
 import local.animeseven.sync.firebase.hasPlayServices
@@ -113,7 +115,13 @@ fun ConnectSheet(onDismiss: () -> Unit) {
     val cfg = remember { FirebaseConfig.fromBuildConfig() }
     val sync by c.sync.state.collectAsStateWithLifecycle()
     val relogin = sync.let { it is SyncState.Error && it.message == RELOGIN_MESSAGE }
-    var stage by remember { mutableStateOf<Stage>(if (c.firebaseAuth.signedIn && !relogin) Stage.Done(false) else Stage.Entry) }
+    var stage by remember { mutableStateOf<Stage>(
+        when (connectStart(c.firebaseAuth.signedIn, relogin, c.secrets.token != null)) {
+            ConnectStart.Login -> Stage.Entry
+            ConnectStart.Connected -> Stage.Done(false)
+            ConnectStart.Unfinished -> if (c.migration.running) Stage.Migrating(true) else Stage.Partial("ยังย้ายจาก gist ไม่เสร็จ")
+        },
+    ) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
