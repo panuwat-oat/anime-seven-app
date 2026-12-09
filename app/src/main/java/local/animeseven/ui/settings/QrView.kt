@@ -13,13 +13,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import io.nayuki.qrcodegen.QrCode
 
-/** QR of [text] on a white tile (dark theme still needs dark-on-light to scan). Quiet zone of 2 modules. */
+/** QR of [text] on a white tile (dark theme still needs dark-on-light to scan). Quiet zone of 4 modules. */
 @Composable
 fun QrView(text: String, size: Dp, modifier: Modifier = Modifier) {
     val qr = remember(text) { QrCode.encodeText(text, QrCode.Ecc.MEDIUM) }
     Canvas(modifier.size(size).semantics { contentDescription = "QR สำหรับเปิดหน้ายืนยัน" }) {
         drawRect(Color.White)
-        val quiet = 2
+        val quiet = 4
         val cell = this.size.width / (qr.size + quiet * 2)
         for (y in 0 until qr.size) for (x in 0 until qr.size) {
             if (qr.getModule(x, y)) drawRect(Color.Black, Offset((x + quiet) * cell, (y + quiet) * cell), Size(cell + 0.5f, cell + 0.5f))

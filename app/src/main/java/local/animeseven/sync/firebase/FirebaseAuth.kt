@@ -36,6 +36,9 @@ class FirebaseAuth(
     /** Stays true after a revoked refresh token (uid kept) so the UI can ask for a new sign-in. */
     val signedIn: Boolean get() = secrets.fbUid != null
 
+    /** Signed in once but the refresh token was revoked: only a new sign-in helps. */
+    val needsRelogin: Boolean get() = secrets.fbUid != null && secrets.fbRefreshToken == null
+
     suspend fun startDeviceFlow(): DeviceCode {
         val r = api.send("POST", "https://oauth2.googleapis.com/device/code", form("client_id" to cfg.tvClientId, "scope" to "openid email profile"), FORM)
         if (r.code != 200) throw AuthException("ขอรหัสไม่สำเร็จ (${r.code})")

@@ -43,6 +43,8 @@ class FirebaseSync(
 
     @Volatile private var pullFails = 0
     @Volatile private var pushFails = 0
+    /** Stream attempts that never delivered data; a successful pull() must not reset it (else a dead stream re-GETs the history every 5 s). */
+    @Volatile private var streamFails = 0
     private val failures get() = pullFails + pushFails
     private var lastSync = 0L
 
@@ -95,31 +97,36 @@ class FirebaseSync(
     override suspend fun liveLoop() {
         pullFails = 0
         pushFails = 0
+        streamFails = 0
         if (_state.value is SyncState.Error) _state.value = if (auth.signedIn) SyncState.Idle(lastSync) else SyncState.Off
         var forceRefresh = false
         while (true) {
+            var streamTried = false
+            var opened = false
             try {
                 if (auth.uid == null) return
                 pull()
+                streamTried = true
                 val token = auth.idToken(forceRefresh)
                 forceRefresh = false
                 var end: String? = null
                 api.stream(url("history", token))
-                    .takeWhile { e -> (e.event != "auth_revoked" && e.event != "cancel").also { if (!it) end = e.event } }
+                    .takeWhile { e -> (e.event != "auth_revoked" && e.event != "cancel").also { if (it) opened = true else end = e.event } }
                     .collect { e -> if (e.event == "put" || e.event == "patch") applyLive(e.event, e.data) }
                 if (end == "auth_revoked") { forceRefresh = true; continue } // token expired under the stream: refresh, reopen at once
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AuthException) {
                 if (e.revoked) return // tracked() already showed Error("ต้องล็อกอินใหม่")
-                pullFails++
+                if (!streamTried) pullFails++ // a stream failure is counted in streamFails only
             } catch (e: RestHttpException) {
                 if (e.code == 401) forceRefresh = true
-                pullFails++
+                if (!streamTried) pullFails++ // a stream failure is counted in streamFails only
             } catch (_: Exception) {
-                pullFails++
+                if (!streamTried) pullFails++ // a stream failure is counted in streamFails only
             }
-            sleep(backoff(RECONNECT_MS))
+            if (streamTried) { if (opened) streamFails = 0 else streamFails++ }
+            sleep(backoff(RECONNECT_MS, failures + streamFails))
         }
     }
 
@@ -197,7 +204,7 @@ class FirebaseSync(
         return (el as? JsonObject)?.let(::records) ?: emptyMap()
     }
 
-    private fun backoff(base: Long): Long = when (val n = failures) {
+    private fun backoff(base: Long, n: Int = failures): Long = when (n) {
         0 -> base
         1 -> minOf(base, QUICK_RETRY_MS)
         else -> (base shl (n - 1).coerceAtMost(5)).coerceAtMost(maxOf(base, BACKOFF_MAX_MS))

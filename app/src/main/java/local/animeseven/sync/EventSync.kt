@@ -24,6 +24,9 @@ import local.animeseven.stats.StatsStore
 /** What the app needs from an event-log sync, whichever backend it is. */
 interface EventsSync {
     suspend fun pull(): Boolean
+
+    /** Pull for app start; backends may skip it when the data is fresh. */
+    suspend fun pullIfStale(): Boolean = pull()
     suspend fun push(): Boolean
     fun schedulePush(now: Boolean)
 }

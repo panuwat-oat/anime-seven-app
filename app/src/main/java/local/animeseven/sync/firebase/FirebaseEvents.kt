@@ -25,15 +25,27 @@ class FirebaseEvents(
     private val scope: CoroutineScope,
     private val throttleMs: Long = THROTTLE_MS,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : EventsSync {
     private val mutex = Mutex()
     private var timer: Job? = null
+
+    /** Event ids the server holds as far as we know (last GET + our own PATCHes), for [knownUid]. Null = never read. Keeps pushes from re-downloading the whole log (Spark quota). */
+    private var knownIds: MutableSet<String>? = null
+    private var knownUid: String? = null
+    private var lastPullAt = 0L
 
     @Volatile
     var lastError: String? = null
         private set
 
     override suspend fun pull(): Boolean = mutex.withLock { guarded { pullLocked(); true } } ?: false
+
+    /** App-start pull: skipped when the last successful pull is under [FRESH_MS] old. */
+    override suspend fun pullIfStale(): Boolean {
+        if (lastPullAt != 0L && clock() - lastPullAt < FRESH_MS) return true
+        return pull()
+    }
 
     override suspend fun push(): Boolean = mutex.withLock { guarded { pushLocked(); true } } ?: false
 
@@ -80,6 +92,9 @@ class FirebaseEvents(
         val remote = (el as? JsonObject)?.entries.orEmpty()
             .mapNotNull { (_, v) -> (v as? JsonObject)?.let { EventLog.parseLine(it.toString()) } }
         store.merge(remote)
+        knownIds = remote.mapTo(HashSet()) { it.id }
+        knownUid = auth.uid
+        lastPullAt = clock()
         return remote.associate { it.id to it.t }
     }
 
@@ -87,11 +102,15 @@ class FirebaseEvents(
         val snap = store.dirtySnapshot()
         val clearT = store.pendingClearT()
         if (snap.isEmpty() && clearT == null) return
-        val remote = pullLocked()
+        val known = knownIds?.takeIf { knownUid == auth.uid && clearT == null }
+        val remote = if (known == null) pullLocked() else null
+        val have = known ?: knownIds!!
         val clearMonth = clearT?.let { EventLog.monthOf(it) }
         val mine = (snap.keys + listOfNotNull(clearMonth)).flatMap { EventLog.parseJsonl(store.monthContent(it)) }
-        val stale = if (clearT == null) emptyList() else remote.filter { it.value < clearT }.keys.toList()
-        send(mine.filter { it.id !in remote }, stale)
+        val stale = if (clearT == null || remote == null) emptyList() else remote.filter { it.value < clearT }.keys.toList()
+        val add = mine.filter { it.id !in have }
+        send(add, stale)
+        knownIds?.let { k -> k.addAll(add.map { it.id }); k.removeAll(stale.toSet()) }
         store.markPushed(snap)
         if (clearT != null) store.clearPendingClear()
     }
@@ -116,5 +135,6 @@ class FirebaseEvents(
 
     companion object {
         private const val THROTTLE_MS = 60_000L
+        private const val FRESH_MS = 10 * 60_000L
     }
 }

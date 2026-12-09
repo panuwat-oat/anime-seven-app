@@ -61,7 +61,6 @@ import local.animeseven.sync.firebase.FirebaseConfig
 import local.animeseven.sync.firebase.ConnectStart
 import local.animeseven.sync.firebase.MigrateResult
 import local.animeseven.sync.firebase.connectStart
-import local.animeseven.sync.firebase.RELOGIN_MESSAGE
 import local.animeseven.sync.firebase.googleIdTokenViaCredentialManager
 import local.animeseven.sync.firebase.hasPlayServices
 import local.animeseven.tv.isTv
@@ -114,7 +113,7 @@ fun ConnectSheet(onDismiss: () -> Unit) {
     val tv = ctx.isTv
     val cfg = remember { FirebaseConfig.fromBuildConfig() }
     val sync by c.sync.state.collectAsStateWithLifecycle()
-    val relogin = sync.let { it is SyncState.Error && it.message == RELOGIN_MESSAGE }
+    val relogin = c.firebaseAuth.needsRelogin
     var stage by remember { mutableStateOf<Stage>(
         when (connectStart(c.firebaseAuth.signedIn, relogin, c.secrets.token != null)) {
             ConnectStart.Login -> Stage.Entry
@@ -219,7 +218,7 @@ fun ConnectSheet(onDismiss: () -> Unit) {
                     c.history.history.collectAsStateWithLifecycle().value.values.count { !it.deleted },
                 )
                 is Stage.Done -> DoneView(
-                    s, c.firebaseAuth.email, (sync as? SyncState.Idle)?.lastSyncMs ?: 0L,
+                    tv, s, c.firebaseAuth.email, (sync as? SyncState.Idle)?.lastSyncMs ?: 0L,
                     onFinish = ::dismiss,
                     onSignOut = {
                         c.firebaseAuth.signOut()
@@ -228,7 +227,7 @@ fun ConnectSheet(onDismiss: () -> Unit) {
                     },
                 )
                 is Stage.Partial -> PartialView(
-                    s, c.firebaseAuth.email,
+                    tv, s, c.firebaseAuth.email,
                     onLater = ::dismiss,
                     onRetry = { job = scope.launch { migrate() } },
                 )
@@ -413,10 +412,12 @@ private fun Account(email: String?, sub: String) {
 }
 
 @Composable
-private fun DoneView(s: Stage.Done, email: String?, lastSyncMs: Long, onFinish: () -> Unit, onSignOut: () -> Unit) {
+private fun DoneView(tv: Boolean, s: Stage.Done, email: String?, lastSyncMs: Long, onFinish: () -> Unit, onSignOut: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(tv) { if (tv) focus.requestFocus() }
     if (s.migrated) ResultRow(ok = true, title = "ย้ายประวัติเดิมแล้ว", detail = "${s.series} เรื่อง · ${s.events} รายการสถิติ")
     Account(email, "บัญชี Google" + if (lastSyncMs > 0) " · ซิงก์ล่าสุด ${SimpleDateFormat("HH:mm", Locale.US).format(Date(lastSyncMs))}" else "")
-    AppButton("เสร็จสิ้น", onFinish, Modifier.fillMaxWidth().padding(top = 16.dp))
+    AppButton("เสร็จสิ้น", onFinish, Modifier.fillMaxWidth().padding(top = 16.dp).focusRequester(focus))
     Text(
         "ออกจากระบบ", color = err, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSignOut).padding(top = 14.dp, bottom = 8.dp),
@@ -428,7 +429,9 @@ private fun DoneView(s: Stage.Done, email: String?, lastSyncMs: Long, onFinish: 
 }
 
 @Composable
-private fun PartialView(s: Stage.Partial, email: String?, onLater: () -> Unit, onRetry: () -> Unit) {
+private fun PartialView(tv: Boolean, s: Stage.Partial, email: String?, onLater: () -> Unit, onRetry: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(tv) { if (tv) focus.requestFocus() }
     Account(email, "ซิงก์ตามปกติแล้ว")
     Row(
         Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(12.dp)).background(opSoft).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -445,7 +448,7 @@ private fun PartialView(s: Stage.Partial, email: String?, onLater: () -> Unit, o
     }
     Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AppButton("ไว้ทีหลัง", onLater, Modifier.weight(1f), style = ButtonStyle.Ghost)
-        AppButton("ลองใหม่", onRetry, Modifier.weight(1.4f), icon = Icons.Outlined.Refresh)
+        AppButton("ลองใหม่", onRetry, Modifier.weight(1.4f).focusRequester(focus), icon = Icons.Outlined.Refresh)
     }
 }
 

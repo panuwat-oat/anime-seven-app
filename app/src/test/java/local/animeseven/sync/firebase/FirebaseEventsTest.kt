@@ -67,6 +67,46 @@ class FirebaseEventsTest {
         assertEquals(1, api.patches().size)
     }
 
+    @Test fun push_secondPushMakesNoGetAndSendsOnlyNewIds() = runBlocking {
+        val api = Fake { r -> if (r.method == "GET") RestResponse(200, """{"old":${ev("old", 100)}}""") else RestResponse(200, "{}") }
+        val s = store()
+        val f = events(api, s)
+        s.emit("play")!!
+        assertTrue(f.push())
+        val b = s.emit("watch")!!
+        assertTrue(f.push())
+        assertEquals(1, api.reqs.count { it.method == "GET" })
+        assertEquals(setOf(b.id), (Json.parseToJsonElement(api.patches()[1].body!!) as JsonObject).keys)
+    }
+
+    @Test fun failedPatchIsNotRemembered() = runBlocking {
+        var fail = true
+        val api = Fake { r -> if (r.method == "GET") RestResponse(200, "null") else if (fail) RestResponse(500, "x") else RestResponse(200, "{}") }
+        val s = store()
+        val f = events(api, s)
+        val a = s.emit("play")!!
+        assertFalse(f.push())
+        fail = false
+        assertTrue(f.push())
+        assertEquals(setOf(a.id), (Json.parseToJsonElement(api.patches()[1].body!!) as JsonObject).keys)
+    }
+
+    @Test fun pullIfStale_skipsWithinTenMinutes() = runBlocking {
+        val api = Fake { RestResponse(200, "null") }
+        var now = 1_000L
+        val secrets = SecretStore(memPrefs()).apply { fbUid = "u1"; fbRefreshToken = "r" }
+        val f = FirebaseEvents(store(), FirebaseAuth(api, cfg, secrets, { 0L }) { }, api, "https://db", scope, clock = { now })
+        f.pullIfStale()
+        now += 9 * 60_000L
+        f.pullIfStale()
+        assertEquals(1, api.reqs.size)
+        now += 2 * 60_000L
+        f.pullIfStale()
+        assertEquals(2, api.reqs.size)
+        f.pull() // the stats screen's own pull is unconditional
+        assertEquals(3, api.reqs.size)
+    }
+
     @Test fun push_clearDeletesOlderRemote() = runBlocking {
         val api = Fake { r -> if (r.method == "GET") RestResponse(200, """{"e1":${ev("e1", 100)},"e2":${ev("e2", 600)}}""") else RestResponse(200, "{}") }
         val s = store()

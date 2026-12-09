@@ -196,6 +196,16 @@ class FirebaseSyncTest {
         assertEquals(listOf(5_000L), sleeps)
     }
 
+    @Test fun liveLoop_repeatedStreamFailuresBackOffEvenWhenPullsSucceed() = runBlocking {
+        val api = Fake { RestResponse(200, "null") }
+        repeat(5) { api.streams += { flow { throw java.io.IOException("stream down") } } }
+        api.streams += { flow { delay(Long.MAX_VALUE) } }
+        val job = scope.launch { sync(api, store("{}")).liveLoop() }
+        until { api.streamUrls.size == 6 }
+        job.cancel()
+        assertEquals(listOf(5_000L, 10_000L, 20_000L, 40_000L, 60_000L), sleeps)
+    }
+
     @Test fun revokedRefreshToken_showsErrorAndStopsRetrying() = runBlocking {
         val api = object : RestApi {
             var calls = 0
