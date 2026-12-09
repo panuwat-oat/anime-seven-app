@@ -161,4 +161,13 @@ class GistSyncTest {
         assertFalse(isAhead(a, parseHistory("""{"a":{"deleted":true,"updated":9}}""")))
         assertTrue(isAhead(a, emptyMap()))
     }
+
+    @Test fun rateLimitMessageNamesResetTimeInGivenZone() {
+        val zone = java.time.ZoneId.of("Asia/Bangkok")
+        val m = GistSync.rateLimitMessage(403, "0", "1796800800", zone) // 2026-12-09 07:20 UTC = 14:20 +07
+        assertEquals("GitHub จำกัดการซิงก์ 100 ครั้ง/ชม. จะซิงก์ต่อเองเวลา 14:20", m)
+        assertEquals("GitHub จำกัดการซิงก์ 100 ครั้ง/ชม.", GistSync.rateLimitMessage(429, "0", null, zone))
+        assertEquals(null, GistSync.rateLimitMessage(403, "42", "1796800800", zone))
+        assertEquals(null, GistSync.rateLimitMessage(500, "0", null, zone))
+    }
 }

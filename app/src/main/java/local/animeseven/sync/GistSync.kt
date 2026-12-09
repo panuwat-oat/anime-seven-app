@@ -181,7 +181,7 @@ class GistSync(
         mutex.withLock { tracked(quiet, push = true) { pushLocked() } }
     }
 
-    /** Throttled push (15 s, longer while GitHub fails) while watching; [now] = immediately (episode end / delete / skip change). */
+    /** Throttled push (60 s, longer while GitHub fails) while watching; [now] = immediately (episode end / delete / skip change). */
     fun schedulePush(now: Boolean) {
         if (secrets.gistId == null) return
         synchronized(this) {
@@ -304,6 +304,8 @@ class GistSync(
                 onEtag(resp.header("ETag"))
                 val text = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
+                    rateLimitMessage(resp.code, resp.header("x-ratelimit-remaining"), resp.header("x-ratelimit-reset"), java.time.ZoneId.systemDefault())
+                        ?.let { throw GistSyncException(it) }
                     val msg = try {
                         ((Json.parseToJsonElement(text) as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull
                     } catch (_: Exception) {
@@ -324,8 +326,21 @@ class GistSync(
         private const val GIST_FILE = "anime-seven-history.json"
         private const val DESCRIPTION = "anime-seven-helper history"
 
-        /** 15 s = 240 PATCH/h while watching; GitHub allows about 500 content writes an hour. */
-        private const val THROTTLE_MS = 15_000L
+        /**
+         * 60 s = 60 PATCH/h while watching. GitHub caps gist writes at 100/h per account
+         * (X-RateLimit-Resource: gist_update), shared by all devices and the events gist - do not lower it.
+         */
+        private const val THROTTLE_MS = 60_000L
+
+        /** Thai message when GitHub says the hourly gist-write quota is used up, else null. */
+        internal fun rateLimitMessage(code: Int, remaining: String?, reset: String?, zone: java.time.ZoneId): String? {
+            if ((code != 403 && code != 429) || remaining != "0") return null
+            val at = reset?.toLongOrNull()?.let {
+                " จะซิงก์ต่อเองเวลา " + java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                    .format(java.time.Instant.ofEpochSecond(it).atZone(zone))
+            }.orEmpty()
+            return "GitHub จำกัดการซิงก์ 100 ครั้ง/ชม.$at"
+        }
 
         /** Conditional GET: an unchanged gist costs no rate limit. */
         private const val POLL_MS = 20_000L
