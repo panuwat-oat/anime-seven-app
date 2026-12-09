@@ -39,12 +39,21 @@ class Migration(
             fbHistory.pull()
             if (!fbEvents.pull()) return MigrateResult.Partial(fbEvents.lastError ?: "ดึงสถิติจาก Firebase ไม่ได้")
             val hadToken = secrets.token != null
+            var gistFailure: String? = null
             if (hadToken) {
-                gistHistory.pull()
-                if (!gistEvents.pull()) return MigrateResult.Partial("ดึงสถิติเก่าจาก gist ไม่ได้")
+                try {
+                    gistHistory.pull()
+                    if (!gistEvents.pull()) gistFailure = "ดึงสถิติเก่าจาก gist ไม่ได้"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    gistFailure = e.message ?: e.javaClass.simpleName
+                }
             }
+            // local data goes up even when the gist could not be read; the token stays so the user can retry
             fbHistory.pushAll()
             fbEvents.pushAll()
+            if (gistFailure != null) return MigrateResult.Partial(gistFailure)
             if (hadToken) {
                 val body = JsonObject(
                     mapOf(

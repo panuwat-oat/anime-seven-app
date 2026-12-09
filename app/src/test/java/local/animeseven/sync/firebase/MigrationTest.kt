@@ -119,6 +119,7 @@ class MigrationTest {
         assertTrue(r.m.run() is MigrateResult.Partial)
         assertEquals("ghp", r.secrets.token)
         assertEquals("g1", r.secrets.gistId)
+        assertTrue(r.api.history.containsKey("s2"))
         assertTrue(r.api.metaWrites().isEmpty())
     }
 
@@ -126,6 +127,7 @@ class MigrationTest {
         val r = rig(eventsOk = false)
         assertTrue(r.m.run() is MigrateResult.Partial)
         assertEquals("ghp", r.secrets.token)
+        assertTrue(r.api.history.containsKey("s2"))
         assertTrue(r.api.metaWrites().isEmpty())
     }
 
