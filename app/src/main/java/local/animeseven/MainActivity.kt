@@ -174,12 +174,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         // stats: bring in the events of the other devices (own gist, own mutex; never blocks the UI)
-        container.scope.launch { container.eventSync.pull() }
+        container.scope.launch { container.events.pull() }
     }
 
     override fun onStop() {
         container.stats.flush()
-        container.eventSync.schedulePush(true)
+        container.events.schedulePush(true)
         super.onStop()
     }
 

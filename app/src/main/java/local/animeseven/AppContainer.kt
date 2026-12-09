@@ -38,6 +38,8 @@ import local.animeseven.stats.AniListHttp
 import local.animeseven.stats.GenreStore
 import local.animeseven.stats.StatsStore
 import local.animeseven.sync.EventSync
+import local.animeseven.sync.EventsSync
+import local.animeseven.sync.firebase.FirebaseEvents
 import local.animeseven.sync.GistSync
 import local.animeseven.sync.SyncRouter
 import local.animeseven.sync.firebase.FirebaseAuth
@@ -89,6 +91,9 @@ class AppContainer(val app: Application) {
         stats, OkHttpGitHubApi(okHttp) { secrets.token },
         token = { secrets.token }, gistId = { secrets.eventsGistId }, setGistId = { secrets.eventsGistId = it }, scope = scope,
     )
+    val firebaseEvents = FirebaseEvents(stats, firebaseAuth, restApi, FirebaseConfig.fromBuildConfig().databaseURL.trimEnd('/'), scope)
+    /** Event-log sync for the app: gist until signed in to Firebase, then Firebase. [eventSync] stays for the gist id in ExportSheet. */
+    val events: EventsSync get() = if (sync.usingFirebase) firebaseEvents else eventSync
     val genres = GenreStore(
         File(app.filesDir, "genres-cache.json"),
         AniListHttp { json ->
@@ -125,7 +130,7 @@ class AppContainer(val app: Application) {
     }
 
     init {
-        stats.onChange = { now -> eventSync.schedulePush(now) }
+        stats.onChange = { now -> events.schedulePush(now) }
         scope.launch {
             while (true) {
                 delay(10_000)
