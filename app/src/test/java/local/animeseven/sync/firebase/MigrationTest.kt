@@ -19,7 +19,6 @@ import local.animeseven.sync.SecretStore
 import local.animeseven.sync.SyncState
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -145,7 +144,7 @@ class MigrationTest {
         val before = r.api.patches().size
         assertEquals(MigrateResult.Done(2, 0), r.m.run())
         assertEquals(before, r.api.patches().size)
-        assertFalse(r.api.patches().any { it.url.contains("/meta/") && r.api.metaWrites().size > 1 })
+        assertEquals(1, r.api.metaWrites().size)
     }
 
     @Test fun migrate_keepsNewerFirebaseRecords() = runBlocking {
