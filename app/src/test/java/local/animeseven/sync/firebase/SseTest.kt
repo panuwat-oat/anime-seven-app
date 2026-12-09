@@ -1,5 +1,6 @@
 package local.animeseven.sync.firebase
 
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -50,6 +51,13 @@ class SseTest {
     @Test fun rest_streamEmitsEvents() = runBlocking {
         val ev = fake(200, "event: put\ndata: {\"path\":\"/\",\"data\":null}\n\nevent: keep-alive\ndata: null\n\n").stream("http://x/a.json").toList()
         assertEquals(listOf("put", "keep-alive"), ev.map { it.event })
+    }
+
+    @Test fun rest_streamSlowCollectorDropsNothing() = runBlocking {
+        val body = (1..300).joinToString("") { "event: put\ndata: {\"path\":\"/\",\"data\":$it}\n\n" }
+        val got = mutableListOf<String>()
+        fake(200, body).stream("http://x/a.json").collect { Thread.sleep(1); got += it.data }
+        assertEquals(300, got.size)
     }
 
     @Test fun rest_streamNon200Throws() = runBlocking {

@@ -2,6 +2,7 @@ package local.animeseven.sync.firebase
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
@@ -41,7 +42,8 @@ class OkHttpRestApi(private val okHttp: OkHttpClient) : RestApi {
                 call.execute().use { resp ->
                     if (resp.code != 200) throw RestHttpException(resp.code, resp.body?.string().orEmpty())
                     val source = resp.body!!.source()
-                    parseSse(generateSequence { source.readUtf8Line() }).forEach { trySend(it) }
+                    // Blocking send = backpressure on the IO thread; a closed channel (collector cancelled) ends the loop.
+                    for (e in parseSse(generateSequence { source.readUtf8Line() })) if (trySendBlocking(e).isFailure) break
                 }
                 close()
             } catch (e: Throwable) {
