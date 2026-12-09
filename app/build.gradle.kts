@@ -95,6 +95,9 @@ dependencies {
     implementation(libs.androidx.window)
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.googleid)
 
     implementation(libs.okhttp)
     implementation(libs.jsoup)

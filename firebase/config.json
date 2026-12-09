@@ -3,5 +3,9 @@
   "apiKey": "AIzaSyAqKEnwqSgIFQ9z9WrpgZqjSfOfd4wUisk",
   "databaseURL": "https://anime-seven-sync-default-rtdb.asia-southeast1.firebasedatabase.app",
   "webClientId": "505868365980-uus1hoko04lkhlq2det1ltmn1jpevmud.apps.googleusercontent.com",
-  "tvClientId": "505868365980-kg1f129ireeuajmocitpbnd3qka6mrl7.apps.googleusercontent.com"
+  "tvClientId": "505868365980-kg1f129ireeuajmocitpbnd3qka6mrl7.apps.googleusercontent.com",
+  "androidSha1": {
+    "release": "4B:6E:1F:18:2A:83:B4:28:9B:CB:9C:32:06:7C:7A:C8:9D:5D:82:96",
+    "debug": "D0:72:78:CB:7F:78:BB:1C:A4:CE:D2:59:97:FB:5A:DC:DF:6B:DC:99"
+  }
 }
