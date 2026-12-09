@@ -145,7 +145,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** Called on every ON_RESUME. The history itself is kept fresh by GistSync.pollLoop. */
+    /** Called on every ON_RESUME. The history itself is kept fresh by HistorySync.liveLoop. */
     fun onResume() {
         checkNewEpisodes()
         if (_web.value is WebState.Error) loadWeb()

@@ -69,6 +69,8 @@ jobs:
           } >> ~/.gradle/gradle.properties
 
       - name: Build signed APK
+        env:
+          GOOGLE_TV_CLIENT_SECRET: ${{ secrets.GOOGLE_TV_CLIENT_SECRET }}
         run: ./gradlew :app:assembleRelease "-PappVersion=$VER" --stacktrace
 
       - name: Verify APK

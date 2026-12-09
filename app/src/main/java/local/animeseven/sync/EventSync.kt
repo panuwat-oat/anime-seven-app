@@ -21,6 +21,16 @@ import local.animeseven.stats.EVENTS_README
 import local.animeseven.stats.EventLog
 import local.animeseven.stats.StatsStore
 
+/** What the app needs from an event-log sync, whichever backend it is. */
+interface EventsSync {
+    suspend fun pull(): Boolean
+
+    /** Pull for app start; backends may skip it when the data is fresh. */
+    suspend fun pullIfStale(): Boolean = pull()
+    suspend fun push(): Boolean
+    fun schedulePush(now: Boolean)
+}
+
 /**
  * Sync of the raw event log through its own secret gist (spec §3), separate from the history gist: its own
  * mutex, its own gist id, the same GitHub token. No token = events stay local. Errors never propagate to
@@ -34,7 +44,7 @@ class EventSync(
     private val setGistId: (String?) -> Unit,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val pushDelayMs: Long = PUSH_DELAY_MS,
-) {
+) : EventsSync {
     private val mutex = Mutex()
     private var timer: Job? = null
 
@@ -46,13 +56,13 @@ class EventSync(
     val eventsGistId: String? get() = gistId()
 
     /** App start / resume: bring other devices' events in. */
-    suspend fun pull(): Boolean = mutex.withLock { guarded { pullLocked(); true } } ?: false
+    override suspend fun pull(): Boolean = mutex.withLock { guarded { pullLocked(); true } } ?: false
 
     /** Pull first, then PATCH every dirty month (and apply a clear issued here to the remote files). */
-    suspend fun push(): Boolean = mutex.withLock { guarded { pushLocked(); true } } ?: false
+    override suspend fun push(): Boolean = mutex.withLock { guarded { pushLocked(); true } } ?: false
 
     /** [now] = right away (stop / background / config / clear / genre_set); else after 5 minutes when something is dirty. */
-    fun schedulePush(now: Boolean) {
+    override fun schedulePush(now: Boolean) {
         if (token() == null) return
         synchronized(this) {
             if (now) timer?.cancel() else if (timer?.isActive == true) return

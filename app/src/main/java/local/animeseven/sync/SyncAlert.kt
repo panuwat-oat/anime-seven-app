@@ -56,6 +56,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import local.animeseven.sync.firebase.FirebaseSync
+import local.animeseven.sync.firebase.RELOGIN_MESSAGE
 import local.animeseven.ui.theme.Motion
 import local.animeseven.ui.theme.err
 import local.animeseven.ui.theme.ok
@@ -74,7 +76,8 @@ fun syncCauseOf(message: String): SyncCause {
         code == "401" || message == "No GitHub token" -> SyncCause("token หมดอายุหรือใช้ไม่ได้", "ใส่ใหม่ในตั้งค่า", reconnect = true)
         code == "404" -> SyncCause("ไม่เจอที่เก็บประวัติบน GitHub", "เชื่อมใหม่ในตั้งค่า", reconnect = true)
         code != null -> SyncCause("GitHub ไม่ตอบ ($code)", "จะลองใหม่เอง")
-        message == GistSync.NO_NETWORK -> SyncCause(message, "ประวัติยังอยู่ในเครื่อง")
+        message == RELOGIN_MESSAGE -> SyncCause("ต้องล็อกอิน Google ใหม่", "สิทธิ์ถูกเพิกถอน", reconnect = true)
+        message == GistSync.NO_NETWORK || message == FirebaseSync.NO_NETWORK -> SyncCause(message, "ประวัติยังอยู่ในเครื่อง")
         else -> SyncCause("ซิงก์ผิดพลาด", "จะลองใหม่เอง")
     }
 }
@@ -94,7 +97,7 @@ fun nextHealth(prev: SyncHealth, state: SyncState, now: Long): SyncHealth = when
 }
 
 /** "Sync does not work" for the whole app: a bar on every page, a pill over the video. */
-class SyncAlert(private val gist: GistSync, private val scope: CoroutineScope, tv: Boolean) {
+class SyncAlert(private val gist: HistorySync, private val scope: CoroutineScope, tv: Boolean) {
     private val _health = MutableStateFlow<SyncHealth>(SyncHealth.Good())
     val health: StateFlow<SyncHealth> = _health.asStateFlow()
 

@@ -109,9 +109,9 @@ fun ExportSheet(range: StatsRange, firstDay: Long?, onDismiss: () -> Unit) {
                     share(ctx, "anime-seven-events-${compactDate(day)}.json", text, "application/json")
                 }
             }
-            Option(Icons.Outlined.Insights, "คัดลอกคำสั่งให้ Claude สรุป", "\"สรุปรสนิยมอนิเมะของฉันจาก gist anime-seven-events\"") {
+            Option(Icons.Outlined.Insights, "คัดลอกคำสั่งให้ Claude สรุป", if (c.sync.usingFirebase) "\"สรุปรสนิยมอนิเมะของฉันจากบัญชี Google ที่ซิงก์ไว้\"" else "\"สรุปรสนิยมอนิเมะของฉันจาก gist anime-seven-events\"") {
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("anime-seven", claudePrompt(c.eventSync.eventsGistId)))
+                cm.setPrimaryClip(ClipData.newPlainText("anime-seven", claudePrompt(c.eventSync.eventsGistId, c.firebaseAuth.uid.takeIf { c.sync.usingFirebase })))
                 Toast.makeText(ctx, "คัดลอกแล้ว วางใน Claude ได้เลย", Toast.LENGTH_SHORT).show()
                 onDismiss()
             }

@@ -46,7 +46,7 @@ class GistSync(
     private val okHttp: OkHttpClient,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val throttleMs: Long = THROTTLE_MS,
-) {
+) : HistorySync {
     /** What the gist held at the last GET, to answer a 304. */
     private class Seen(val id: String, val etag: String, val remote: Map<String, Record>)
 
@@ -69,11 +69,7 @@ class GistSync(
     private val _state = MutableStateFlow<SyncState>(
         if (secrets.token != null && secrets.gistId != null) SyncState.Idle(0) else SyncState.Off,
     )
-    val state: StateFlow<SyncState> = _state.asStateFlow()
-
-    init {
-        store.onChange = { now -> schedulePush(now) }
-    }
+    override val state: StateFlow<SyncState> = _state.asStateFlow()
 
     /** Save token, find (or create) the gist, then pull+push. */
     suspend fun connect(token: String): ConnectResult {
@@ -118,7 +114,7 @@ class GistSync(
                     secrets.gistId = oldGist
                     _state.value = before
                 } else {
-                    secrets.clear()
+                    secrets.clearGist()
                     _state.value = SyncState.Off
                 }
                 throw e
@@ -129,14 +125,14 @@ class GistSync(
     fun disconnect() {
         timer?.cancel()
         timer = null
-        secrets.clear()
+        secrets.clearGist()
         pullFails = 0
         pushFails = 0
         _state.value = SyncState.Off
     }
 
     /** Background pull: no "syncing" flicker, errors shown only when they persist. */
-    suspend fun pull() {
+    override suspend fun pull() {
         if (secrets.gistId == null) return
         val remote = mutex.withLock { tracked(quiet = true, push = false) { pullLocked() } }
         // GitHub answers again: send what failed to go out
@@ -146,7 +142,7 @@ class GistSync(
     }
 
     /** Poll for other devices' progress until cancelled (run while the app is on screen). Starts with a pull. */
-    suspend fun pollLoop() {
+    override suspend fun liveLoop() {
         // a failure from while the app was in the background says nothing about now
         pullFails = 0
         pushFails = 0
@@ -171,10 +167,10 @@ class GistSync(
     }
 
     /** Pull first (don't clobber another device), then PATCH the merged history. */
-    suspend fun push() = push(quiet = true)
+    override suspend fun push() = push(quiet = true)
 
     /** The user asked for it: pull + push, with "syncing" and any error shown at once. */
-    suspend fun syncNow() = push(quiet = false)
+    override suspend fun syncNow() = push(quiet = false)
 
     private suspend fun push(quiet: Boolean) {
         if (secrets.gistId == null) return
@@ -182,7 +178,7 @@ class GistSync(
     }
 
     /** Throttled push (60 s, longer while GitHub fails) while watching; [now] = immediately (episode end / delete / skip change). */
-    fun schedulePush(now: Boolean) {
+    override fun schedulePush(now: Boolean) {
         if (secrets.gistId == null) return
         synchronized(this) {
             if (now) timer?.cancel() else if (timer?.isActive == true) return

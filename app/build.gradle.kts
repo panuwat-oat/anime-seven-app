@@ -11,6 +11,12 @@ val appVersionCode: Int = appVersion.split(".").map { it.toIntOrNull() ?: 0 }.le
 }
 val releaseRepo = "panuwat-oat/anime-seven-app"
 
+// Public Firebase values come from the repo; extra keys in config.json are ignored. The TV secret never lives in the repo.
+@Suppress("UNCHECKED_CAST")
+val fbConfig = groovy.json.JsonSlurper().parse(rootProject.file("firebase/config.json")) as Map<String, Any?>
+fun fbValue(key: String): String = (fbConfig[key] as? String).orEmpty().replace("\\", "\\\\").replace("\"", "\\\"")
+val tvClientSecret: String = ((project.findProperty("GOOGLE_TV_CLIENT_SECRET") as String?) ?: System.getenv("GOOGLE_TV_CLIENT_SECRET") ?: "")
+
 android {
     namespace = "local.animeseven"
     compileSdk = 36
@@ -22,6 +28,12 @@ android {
         versionCode = appVersionCode
         versionName = appVersion
         buildConfigField("String", "UPDATE_REPO", "\"$releaseRepo\"")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${fbValue("projectId")}\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\"${fbValue("apiKey")}\"")
+        buildConfigField("String", "FIREBASE_DATABASE_URL", "\"${fbValue("databaseURL")}\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${fbValue("webClientId")}\"")
+        buildConfigField("String", "GOOGLE_TV_CLIENT_ID", "\"${fbValue("tvClientId")}\"")
+        buildConfigField("String", "GOOGLE_TV_CLIENT_SECRET", "\"${tvClientSecret.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
     }
 
     signingConfigs {
@@ -39,7 +51,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"${project.findProperty("firebaseEmulator") ?: ""}\"")
+        }
         release {
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"\"")
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }
@@ -83,6 +99,10 @@ dependencies {
     implementation(libs.androidx.window)
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.googleid)
+    implementation(libs.qrcodegen)
 
     implementation(libs.okhttp)
     implementation(libs.jsoup)

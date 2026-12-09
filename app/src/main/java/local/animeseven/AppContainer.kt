@@ -38,7 +38,17 @@ import local.animeseven.stats.AniListHttp
 import local.animeseven.stats.GenreStore
 import local.animeseven.stats.StatsStore
 import local.animeseven.sync.EventSync
+import local.animeseven.sync.EventsSync
+import local.animeseven.sync.firebase.FirebaseEvents
 import local.animeseven.sync.GistSync
+import local.animeseven.sync.SyncRouter
+import local.animeseven.sync.firebase.FirebaseAuth
+import local.animeseven.sync.firebase.FirebaseConfig
+import local.animeseven.sync.firebase.FirebaseUrls
+import local.animeseven.sync.firebase.Migration
+import local.animeseven.sync.firebase.MigrationRunner
+import local.animeseven.sync.firebase.FirebaseSync
+import local.animeseven.sync.firebase.OkHttpRestApi
 import local.animeseven.sync.OkHttpGitHubApi
 import local.animeseven.sync.HistoryPushWorker
 import local.animeseven.sync.HistoryStore
@@ -68,7 +78,12 @@ class AppContainer(val app: Application) {
     val history = HistoryStore(app)
     val secrets = SecretStore(app)
     val gist = GistSync(history, secrets, okHttp, scope)
-    val syncAlert = SyncAlert(gist, scope, tv = app.isTv)
+    private val restApi = OkHttpRestApi(okHttp)
+    val firebaseAuth = FirebaseAuth(restApi, FirebaseConfig.fromBuildConfig(), secrets)
+    val firebase = FirebaseSync(history, firebaseAuth, restApi, FirebaseUrls.dbBase(FirebaseConfig.fromBuildConfig().databaseURL), scope)
+    /** History sync for the UI and workers: gist until signed in to Firebase, then Firebase. */
+    val sync = SyncRouter(gist, firebase, firebaseAuth, history, scope)
+    val syncAlert = SyncAlert(sync, scope, tv = app.isTv)
     val prefs = AppPrefs(app)
     /** 123-hdr: dub / sub pick per series (device-local). */
     val hdrServer = HdrServerChoice(app)
@@ -79,6 +94,17 @@ class AppContainer(val app: Application) {
         stats, OkHttpGitHubApi(okHttp) { secrets.token },
         token = { secrets.token }, gistId = { secrets.eventsGistId }, setGistId = { secrets.eventsGistId = it }, scope = scope,
     )
+    val firebaseEvents = FirebaseEvents(stats, firebaseAuth, restApi, FirebaseUrls.dbBase(FirebaseConfig.fromBuildConfig().databaseURL), scope)
+    /** Event-log sync for the app: gist until signed in to Firebase, then Firebase. [eventSync] stays for the gist id in ExportSheet. */
+    val events: EventsSync get() = if (sync.usingFirebase) firebaseEvents else eventSync
+    /** First Firebase sign-in: pulls the old gist once, then drops the GitHub token. Run by the connect sheet. */
+    private val migrationImpl = Migration(
+        secrets, gist, eventSync, firebase, firebaseEvents, firebaseAuth, restApi,
+        FirebaseUrls.dbBase(FirebaseConfig.fromBuildConfig().databaseURL),
+        seriesCount = { history.history.value.values.count { !it.deleted } },
+        eventCount = { stats.allEvents().size },
+    )
+    val migration = MigrationRunner { migrationImpl.run() }
     val genres = GenreStore(
         File(app.filesDir, "genres-cache.json"),
         AniListHttp { json ->
@@ -115,7 +141,7 @@ class AppContainer(val app: Application) {
     }
 
     init {
-        stats.onChange = { now -> eventSync.schedulePush(now) }
+        stats.onChange = { now -> events.schedulePush(now) }
         scope.launch {
             while (true) {
                 delay(10_000)
@@ -138,13 +164,13 @@ class AppContainer(val app: Application) {
             private var poll: Job? = null
 
             override fun onActivityStarted(activity: Activity) {
-                if (started++ == 0) poll = scope.launch { gist.pollLoop() }
+                if (started++ == 0) poll = scope.launch { sync.liveLoop() }
             }
 
             override fun onActivityStopped(activity: Activity) {
                 if (--started > 0) return
                 poll?.cancel()
-                if (secrets.gistId != null) HistoryPushWorker.enqueue(app)
+                if (secrets.gistId != null || firebaseAuth.signedIn) HistoryPushWorker.enqueue(app)
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit

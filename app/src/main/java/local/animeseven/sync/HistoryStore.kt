@@ -17,7 +17,7 @@ class HistoryStore(private val file: File) {
     private val _history = MutableStateFlow(load())
     val history: StateFlow<Map<String, Record>> = _history.asStateFlow()
 
-    /** Set by GistSync: called after a local change; arg = push immediately (else throttled). */
+    /** Set by SyncRouter: called after a local change; arg = push immediately (else throttled). */
     @Volatile
     var onChange: ((pushNow: Boolean) -> Unit)? = null
 
@@ -43,11 +43,6 @@ class HistoryStore(private val file: File) {
     /** Used by sync: merge what the gist holds, under the lock so a save made meanwhile is never lost. No push. */
     fun mergeRemote(remote: Map<String, Record>) {
         mutate(null) { mergeHist(it, remote) }
-    }
-
-    /** Settings "ล้างประวัติในเครื่องนี้": local only, the gist keeps everything. */
-    fun clearLocal() {
-        mutate(null) { emptyMap() }
     }
 
     /** Send whatever is still waiting right away (leaving the player with nothing new to save). */
