@@ -98,6 +98,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play)
     implementation(libs.googleid)
+    implementation(libs.qrcodegen)
 
     implementation(libs.okhttp)
     implementation(libs.jsoup)

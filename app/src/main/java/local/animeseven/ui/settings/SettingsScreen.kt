@@ -30,7 +30,6 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -71,12 +70,16 @@ import local.animeseven.ui.theme.line
 import local.animeseven.ui.theme.lineStrong
 import local.animeseven.ui.theme.ok
 import local.animeseven.ui.theme.okSoft
+import local.animeseven.ui.theme.op
+import local.animeseven.ui.theme.opSoft
 import local.animeseven.ui.theme.surface
 import local.animeseven.ui.theme.surface2
 import local.animeseven.ui.theme.surface3
 import local.animeseven.ui.theme.text
 import local.animeseven.ui.theme.text2
 import local.animeseven.ui.theme.text3
+import local.animeseven.sync.firebase.RELOGIN_MESSAGE
+import local.animeseven.sync.syncCauseOf
 import local.animeseven.update.UpdateSettingsRow
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -104,11 +107,12 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {
             c.syncAlert.connectRequested.value = false
         }
     }
-    var showClear by remember { mutableStateOf(false) }
     var showClearStats by remember { mutableStateOf(false) }
     val collecting by c.stats.collecting.collectAsStateWithLifecycle()
 
-    val connected = sync !is SyncState.Off
+    val onFirebase = c.firebaseAuth.signedIn
+    val relogin = sync.let { it is SyncState.Error && it.message == RELOGIN_MESSAGE }
+    val connected = sync !is SyncState.Off || relogin
     val liveCount = history.values.count { !it.deleted }
 
     val autoPrefetch by c.prefs.prefetchAuto.collectAsStateWithLifecycle()
@@ -121,28 +125,12 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             GroupTitle("ซิงก์ประวัติข้ามเครื่อง")
             Group {
-                Cell(
-                    icon = if (connected) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
-                    iconTint = if (connected) ok else text2,
-                    title = when {
-                        !connected -> "ยังไม่เชื่อมซิงก์"
-                        else -> "เชื่อมแล้ว · $liveCount เรื่อง"
-                    },
-                    subtitle = when (val s = sync) {
-                        is SyncState.Off -> "GitHub Gist · แตะเพื่อเชื่อม"
-                        is SyncState.Syncing -> "กำลังซิงก์…"
-                        is SyncState.Error -> "ซิงก์ไม่สำเร็จ"
-                        is SyncState.Idle ->
-                            if (s.lastSyncMs > 0) "ซิงก์ล่าสุด ${hhmm(s.lastSyncMs)}" else "GitHub Gist"
-                    },
-                    onClick = { showConnect = true },
-                    trailing = { Chevron() },
-                )
+                SyncRow(sync, onFirebase, relogin, liveCount, c.firebaseAuth.email, pendingMigration = onFirebase && c.secrets.token != null) { showConnect = true }
                 Cell(
                     icon = Icons.Outlined.Refresh,
                     title = "ซิงก์ตอนนี้",
                     subtitle = "ปกติดึงเองตอนเปิดแอป / จบตอน",
-                    enabled = connected && sync !is SyncState.Syncing,
+                    enabled = connected && !relogin && sync !is SyncState.Syncing,
                     onClick = {
                         scope.launch {
                             try {
@@ -169,7 +157,7 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {
                 Cell(
                     icon = Icons.Outlined.BarChart,
                     title = "เก็บสถิติการดู",
-                    subtitle = "ซิงก์กับเครื่องอื่นผ่าน gist · เก็บแค่ในบัญชีของคุณ",
+                    subtitle = (if (onFirebase) "ซิงก์กับเครื่องอื่นผ่านบัญชี Google" else "ซิงก์กับเครื่องอื่นผ่าน gist") + " · เก็บแค่ในบัญชีของคุณ",
                     onClick = { c.stats.setCollecting(!collecting) },
                     trailing = { AppSwitch(collecting) { c.stats.setCollecting(it) } },
                 )
@@ -248,17 +236,6 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {
 
             GroupTitle("อัปเดตแอป")
             Box(Modifier.padding(horizontal = 14.dp)) { UpdateSettingsRow() }
-
-            GroupTitle("ข้อมูล")
-            Group {
-                Cell(
-                    icon = Icons.Outlined.History,
-                    title = "ล้างประวัติในเครื่องนี้",
-                    subtitle = "ไม่ลบจาก gist",
-                    onClick = { showClear = true },
-                    trailing = { Chevron() },
-                )
-            }
         }
     }
 
@@ -277,27 +254,6 @@ fun SettingsScreen(onOpenDownloads: () -> Unit = {}, onOpenStats: () -> Unit = {
                 }) { Text("ลบ", color = err, fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = { TextButton({ showClearStats = false }) { Text("ยกเลิก", color = text2) } },
-        )
-    }
-
-    if (showClear) {
-        AlertDialog(
-            onDismissRequest = { showClear = false },
-            containerColor = surface2,
-            title = { Text("ล้างประวัติในเครื่องนี้?", color = text, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "ลบประวัติการดูทั้งหมดในเครื่องนี้ ไม่ลบจาก gist — ถ้าเชื่อมซิงก์ไว้ ประวัติอาจถูกดึงกลับมาตอนซิงก์ครั้งถัดไป",
-                    color = text2, fontSize = 14.sp,
-                )
-            },
-            confirmButton = {
-                TextButton({
-                    c.history.clearLocal()
-                    showClear = false
-                }) { Text("ล้างประวัติ", color = err, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = { TextButton({ showClear = false }) { Text("ยกเลิก", color = text2) } },
         )
     }
 }
@@ -336,6 +292,8 @@ internal fun Cell(
     subtitle: String,
     iconTint: Color = text2,
     titleColor: Color = text,
+    subtitleColor: Color = text3,
+    badge: String? = null,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
@@ -349,8 +307,16 @@ internal fun Cell(
     ) {
         Icon(icon, null, Modifier.size(22.dp), tint = if (enabled) iconTint else text3)
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (enabled) titleColor else text3, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = text3, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = if (enabled) titleColor else text3, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                if (badge != null) {
+                    Text(
+                        badge, color = op, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(8.dp)).background(opSoft).padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Text(subtitle, color = subtitleColor, fontSize = 12.sp)
         }
         trailing()
     }
@@ -371,4 +337,36 @@ internal fun AppSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
             uncheckedBorderColor = lineStrong,
         ),
     )
+}
+
+/** The top row of the sync group: off / old gist / Google account / needs a new login (book `a-settings-sync-states`). */
+@Composable
+private fun SyncRow(
+    sync: SyncState, onFirebase: Boolean, relogin: Boolean, liveCount: Int, email: String?, pendingMigration: Boolean, onClick: () -> Unit,
+) {
+    val account = "บัญชี Google" + (email?.let { " · $it" } ?: "")
+    val last = (sync as? SyncState.Idle)?.lastSyncMs?.takeIf { it > 0 }?.let { " · ซิงก์ล่าสุด ${hhmm(it)}" } ?: ""
+    when {
+        relogin -> Cell(
+            Icons.Outlined.CloudOff, "ซิงก์ไม่สำเร็จ", "ต้องล็อกอินใหม่ · แตะเพื่อล็อกอินด้วย Google",
+            iconTint = err, subtitleColor = err, onClick = onClick, trailing = { Chevron() },
+        )
+        sync is SyncState.Off -> Cell(Icons.Outlined.CloudOff, "ยังไม่เชื่อมซิงก์", "ล็อกอินด้วย Google", onClick = onClick, trailing = { Chevron() })
+        sync is SyncState.Error -> Cell(
+            Icons.Outlined.CloudOff, "ซิงก์ไม่สำเร็จ",
+            if (onFirebase) syncCauseOf(sync.message).short else "GitHub Gist (แบบเดิม) · ${syncCauseOf(sync.message).short}",
+            iconTint = err, subtitleColor = err, badge = if (onFirebase) null else "ย้ายไปบัญชี Google", onClick = onClick, trailing = { Chevron() },
+        )
+        onFirebase -> Cell(
+            Icons.Outlined.CloudDone,
+            if (sync is SyncState.Syncing) "กำลังซิงก์…" else "เชื่อมแล้ว" + last,
+            account, iconTint = ok, badge = if (pendingMigration) "ย้ายประวัติเก่ายังไม่ครบ · ลองใหม่" else null,
+            onClick = onClick, trailing = { Chevron() },
+        )
+        else -> Cell(
+            Icons.Outlined.CloudDone, "เชื่อมแล้ว · $liveCount เรื่อง",
+            if (sync is SyncState.Syncing) "กำลังซิงก์…" else "GitHub Gist (แบบเดิม)$last · แตะเพื่อย้ายไปบัญชี Google",
+            iconTint = ok, badge = "ย้ายไปบัญชี Google", onClick = onClick, trailing = { Chevron() },
+        )
+    }
 }

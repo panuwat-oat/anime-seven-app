@@ -17,6 +17,7 @@ junit = "4.13.2"
 workManager = "2.10.2"
 credentials = "1.6.0"
 googleid = "1.2.1"
+qrcodegen = "1.8.0"
 
 [libraries]
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -44,6 +45,7 @@ androidx-work-runtime = { module = "androidx.work:work-runtime", version.ref = "
 androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
 androidx-credentials-play = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
 googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleid" }
+qrcodegen = { module = "io.nayuki:qrcodegen", version.ref = "qrcodegen" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

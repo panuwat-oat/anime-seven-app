@@ -44,6 +44,7 @@ import local.animeseven.sync.GistSync
 import local.animeseven.sync.SyncRouter
 import local.animeseven.sync.firebase.FirebaseAuth
 import local.animeseven.sync.firebase.FirebaseConfig
+import local.animeseven.sync.firebase.Migration
 import local.animeseven.sync.firebase.FirebaseSync
 import local.animeseven.sync.firebase.OkHttpRestApi
 import local.animeseven.sync.OkHttpGitHubApi
@@ -94,6 +95,13 @@ class AppContainer(val app: Application) {
     val firebaseEvents = FirebaseEvents(stats, firebaseAuth, restApi, FirebaseConfig.fromBuildConfig().databaseURL.trimEnd('/'), scope)
     /** Event-log sync for the app: gist until signed in to Firebase, then Firebase. [eventSync] stays for the gist id in ExportSheet. */
     val events: EventsSync get() = if (sync.usingFirebase) firebaseEvents else eventSync
+    /** First Firebase sign-in: pulls the old gist once, then drops the GitHub token. Run by the connect sheet. */
+    val migration = Migration(
+        secrets, gist, eventSync, firebase, firebaseEvents, firebaseAuth, restApi,
+        FirebaseConfig.fromBuildConfig().databaseURL.trimEnd('/'),
+        seriesCount = { history.history.value.values.count { !it.deleted } },
+        eventCount = { stats.allEvents().size },
+    )
     val genres = GenreStore(
         File(app.filesDir, "genres-cache.json"),
         AniListHttp { json ->
