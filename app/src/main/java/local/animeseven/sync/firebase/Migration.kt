@@ -62,7 +62,7 @@ class Migration(
                         "at" to JsonPrimitive(now()),
                     ),
                 ).toString()
-                val r = api.send("PATCH", "$dbUrl/users/$uid/meta/migratedFrom.json?auth=${auth.idToken()}", body)
+                val r = api.send("PATCH", FirebaseUrls.rtdb(dbUrl, "users/$uid/meta/migratedFrom", auth.idToken()), body)
                 if (r.code !in 200..299) return MigrateResult.Partial("เขียนบันทึกการย้ายไม่สำเร็จ (${r.code})")
                 secrets.clearGist()
             }

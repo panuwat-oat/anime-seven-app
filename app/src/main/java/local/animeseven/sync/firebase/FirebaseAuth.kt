@@ -83,7 +83,7 @@ class FirebaseAuth(
             put("requestUri", "http://localhost")
             put("returnSecureToken", true)
         }.toString()
-        val r = api.send("POST", "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${cfg.apiKey}", body)
+        val r = api.send("POST", FirebaseUrls.identity("accounts:signInWithIdp", cfg.apiKey), body)
         if (r.code != 200) throw AuthException("ล็อกอิน Firebase ไม่สำเร็จ (${errMessage(r.body) ?: r.code})")
         val j = obj(r.body)
         val uid = j.str("localId") ?: throw AuthException("ล็อกอิน Firebase ไม่สำเร็จ")
@@ -99,7 +99,7 @@ class FirebaseAuth(
         val c = cached
         if (!forceRefresh && c != null && now() < cachedExpiry - REFRESH_MARGIN_MS) return c
         val refresh = secrets.fbRefreshToken ?: throw AuthException(RELOGIN_MESSAGE, revoked = true)
-        val r = api.send("POST", "https://securetoken.googleapis.com/v1/token?key=${cfg.apiKey}", form("grant_type" to "refresh_token", "refresh_token" to refresh), FORM)
+        val r = api.send("POST", FirebaseUrls.secureToken(cfg.apiKey), form("grant_type" to "refresh_token", "refresh_token" to refresh), FORM)
         if (r.code != 200) {
             val msg = errMessage(r.body)
             if (msg != null && REVOKED.any { msg.startsWith(it) }) {

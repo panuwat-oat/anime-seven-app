@@ -194,7 +194,7 @@ class FirebaseSync(
         return r
     }
 
-    private fun url(path: String, token: String) = "$dbUrl/users/${auth.uid}/$path.json?auth=$token"
+    private fun url(path: String, token: String) = FirebaseUrls.rtdb(dbUrl, "users/${auth.uid}/$path", token)
 
     private fun records(o: JsonObject): Map<String, Record> =
         o.entries.mapNotNull { (k, v) -> (v as? JsonObject)?.let { decodeSlugKey(k) to Record(it) } }.toMap()

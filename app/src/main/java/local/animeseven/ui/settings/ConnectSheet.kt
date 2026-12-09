@@ -57,6 +57,7 @@ import local.animeseven.container
 import local.animeseven.sync.SyncState
 import local.animeseven.sync.firebase.AuthException
 import local.animeseven.sync.firebase.DeviceCode
+import local.animeseven.BuildConfig
 import local.animeseven.sync.firebase.FirebaseConfig
 import local.animeseven.sync.firebase.ConnectStart
 import local.animeseven.sync.firebase.MigrateResult
@@ -184,6 +185,22 @@ fun ConnectSheet(onDismiss: () -> Unit) {
         }
     }
 
+    fun startEmulator() {
+        busy = true
+        error = null
+        job = scope.launch {
+            try {
+                afterToken("""{"sub":"emu-user-1","email":"test@example.com","email_verified":true}""")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "ล็อกอินไม่สำเร็จ"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     // a TV has no account picker: go straight to the code (without the TV client secret the entry view says so)
     LaunchedEffect(Unit) { if (tv && stage == Stage.Entry && cfg.hasTvSecret) startCode() }
 
@@ -203,6 +220,7 @@ fun ConnectSheet(onDismiss: () -> Unit) {
                     error = error,
                     onGoogle = ::startGoogle,
                     onCode = ::startCode,
+                    onEmulator = ::startEmulator,
                     onCancel = ::dismiss,
                 )
                 is Stage.Code -> CodeView(
@@ -245,7 +263,7 @@ private fun Heading(heading: String, sub: String? = null) {
 @Composable
 private fun EntryView(
     tv: Boolean, showGoogle: Boolean, hasSecret: Boolean, busy: Boolean, error: String?,
-    onGoogle: () -> Unit, onCode: () -> Unit, onCancel: () -> Unit,
+    onGoogle: () -> Unit, onCode: () -> Unit, onEmulator: () -> Unit, onCancel: () -> Unit,
 ) {
     Heading(
         "ล็อกอินด้วย Google",
@@ -276,6 +294,9 @@ private fun EntryView(
     }
     if (!hasSecret) {
         Text("เวอร์ชันนี้ไม่มีค่า TV client", color = text3, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+    }
+    if (BuildConfig.FIREBASE_EMULATOR_HOST.isNotEmpty()) {
+        AppButton("ล็อกอินทดสอบ (emulator)", onEmulator, Modifier.fillMaxWidth().padding(top = 8.dp), style = ButtonStyle.Ghost, enabled = !busy)
     }
     if (tv) AppButton("ยกเลิก", onCancel, Modifier.fillMaxWidth().padding(top = 12.dp), style = ButtonStyle.Ghost)
     Text(

@@ -51,7 +51,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"${project.findProperty("firebaseEmulator") ?: ""}\"")
+        }
         release {
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"\"")
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }

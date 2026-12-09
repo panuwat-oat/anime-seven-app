@@ -44,6 +44,7 @@ import local.animeseven.sync.GistSync
 import local.animeseven.sync.SyncRouter
 import local.animeseven.sync.firebase.FirebaseAuth
 import local.animeseven.sync.firebase.FirebaseConfig
+import local.animeseven.sync.firebase.FirebaseUrls
 import local.animeseven.sync.firebase.Migration
 import local.animeseven.sync.firebase.MigrationRunner
 import local.animeseven.sync.firebase.FirebaseSync
@@ -79,7 +80,7 @@ class AppContainer(val app: Application) {
     val gist = GistSync(history, secrets, okHttp, scope)
     private val restApi = OkHttpRestApi(okHttp)
     val firebaseAuth = FirebaseAuth(restApi, FirebaseConfig.fromBuildConfig(), secrets)
-    val firebase = FirebaseSync(history, firebaseAuth, restApi, FirebaseConfig.fromBuildConfig().databaseURL.trimEnd('/'), scope)
+    val firebase = FirebaseSync(history, firebaseAuth, restApi, FirebaseUrls.dbBase(FirebaseConfig.fromBuildConfig().databaseURL), scope)
     /** History sync for the UI and workers: gist until signed in to Firebase, then Firebase. */
     val sync = SyncRouter(gist, firebase, firebaseAuth, history, scope)
     val syncAlert = SyncAlert(sync, scope, tv = app.isTv)
@@ -93,13 +94,13 @@ class AppContainer(val app: Application) {
         stats, OkHttpGitHubApi(okHttp) { secrets.token },
         token = { secrets.token }, gistId = { secrets.eventsGistId }, setGistId = { secrets.eventsGistId = it }, scope = scope,
     )
-    val firebaseEvents = FirebaseEvents(stats, firebaseAuth, restApi, FirebaseConfig.fromBuildConfig().databaseURL.trimEnd('/'), scope)
+    val firebaseEvents = FirebaseEvents(stats, firebaseAuth, restApi, FirebaseUrls.dbBase(FirebaseConfig.fromBuildConfig().databaseURL), scope)
     /** Event-log sync for the app: gist until signed in to Firebase, then Firebase. [eventSync] stays for the gist id in ExportSheet. */
     val events: EventsSync get() = if (sync.usingFirebase) firebaseEvents else eventSync
     /** First Firebase sign-in: pulls the old gist once, then drops the GitHub token. Run by the connect sheet. */
     private val migrationImpl = Migration(
         secrets, gist, eventSync, firebase, firebaseEvents, firebaseAuth, restApi,
-        FirebaseConfig.fromBuildConfig().databaseURL.trimEnd('/'),
+        FirebaseUrls.dbBase(FirebaseConfig.fromBuildConfig().databaseURL),
         seriesCount = { history.history.value.values.count { !it.deleted } },
         eventCount = { stats.allEvents().size },
     )

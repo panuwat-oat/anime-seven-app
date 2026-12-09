@@ -131,7 +131,7 @@ class FirebaseEvents(
         return r
     }
 
-    private fun url(token: String) = "$dbUrl/users/${auth.uid}/events.json?auth=$token"
+    private fun url(token: String) = FirebaseUrls.rtdb(dbUrl, "users/${auth.uid}/events", token)
 
     companion object {
         private const val THROTTLE_MS = 60_000L
