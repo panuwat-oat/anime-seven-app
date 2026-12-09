@@ -1,5 +1,6 @@
 package local.animeseven.stats
 
+import local.animeseven.BuildConfig
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -52,13 +53,18 @@ fun csvOf(header: List<String>, rows: List<List<String>>): String {
     return sb.toString()
 }
 
-/** The "คัดลอกคำสั่งให้ Claude สรุป" text. [gistId] null = events gist unknown (sync off): points at the exported JSON. */
-fun claudePrompt(gistId: String?): String {
+/**
+ * The "คัดลอกคำสั่งให้ Claude สรุป" text. [fbUid] set = the log lives in Firebase (read with firebase-tools);
+ * else [gistId] null = events gist unknown (sync off): points at the exported JSON.
+ */
+fun claudePrompt(gistId: String?, fbUid: String? = null, projectId: String = BuildConfig.FIREBASE_PROJECT_ID): String {
     val second = "อยากรู้: แนวที่ชอบจริง (ดูนาน/ดูจบ ไม่ใช่แค่เปิด), เรื่องที่ติดงอมแงม, ช่วงเวลาที่ดู, พฤติกรรม (ข้าม OP, ความเร็ว, ดูจบไหม, เปิดแล้วเลิก), คำที่ค้นบ่อย และแนะนำเรื่องที่น่าจะชอบต่อ"
-    val first = if (gistId != null) {
-        "สรุปรสนิยมการดูอนิเมะของฉันจาก log ดิบใน GitHub gist $gistId (ไฟล์ anime-seven-events-*.jsonl, อ่านด้วย `gh api gists/$gistId`; รูปแบบอยู่ใน anime-seven-events-README.md)"
-    } else {
-        "สรุปรสนิยมการดูอนิเมะของฉันจากไฟล์ JSON ที่แนบ (ส่งออก \"ข้อมูลดิบทั้งหมด\" จากแอป Anime Seven)"
+    val first = when {
+        fbUid != null ->
+            "สรุปรสนิยมการดูอนิเมะของฉันจาก log ดิบใน Firebase Realtime Database (อ่านด้วย `npx -y firebase-tools database:get /users/$fbUid/events --project $projectId`; แต่ละ event มี id, t = epoch ms, dev, type เช่น play/watch/skip_op/ep_end/search ส่วน event type clear ให้ข้ามของที่เก่ากว่า)"
+        gistId != null ->
+            "สรุปรสนิยมการดูอนิเมะของฉันจาก log ดิบใน GitHub gist $gistId (ไฟล์ anime-seven-events-*.jsonl, อ่านด้วย `gh api gists/$gistId`; รูปแบบอยู่ใน anime-seven-events-README.md)"
+        else -> "สรุปรสนิยมการดูอนิเมะของฉันจากไฟล์ JSON ที่แนบ (ส่งออก \"ข้อมูลดิบทั้งหมด\" จากแอป Anime Seven)"
     }
     return first + "\n" + second
 }

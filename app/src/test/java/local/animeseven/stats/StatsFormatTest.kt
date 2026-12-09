@@ -1,6 +1,7 @@
 package local.animeseven.stats
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,5 +57,9 @@ class StatsFormatTest {
         val noGist = claudePrompt(null)
         assertTrue(noGist.contains("ไฟล์ JSON ที่แนบ"))
         assertEquals(withGist.lines()[1], noGist.lines()[1])
+        val fb = claudePrompt("abc123", "u1", "proj-x")
+        assertTrue(fb.contains("npx -y firebase-tools database:get /users/u1/events --project proj-x"))
+        assertFalse(fb.contains("gh api"))
+        assertEquals(withGist.lines()[1], fb.lines()[1])
     }
 }

@@ -14,6 +14,9 @@ import java.net.URLEncoder
 
 data class DeviceCode(val userCode: String, val verificationUrl: String, val deviceCode: String, val intervalSec: Int, val expiresAtMs: Long)
 
+/** Message of the revoked-refresh-token error; SyncAlert and the settings row match on it. */
+const val RELOGIN_MESSAGE = "ต้องล็อกอินใหม่"
+
 class AuthException(message: String, val revoked: Boolean = false) : Exception(message)
 
 /** Google device flow -> Google ID token -> Firebase signInWithIdp -> refreshable Firebase ID token. Never logs tokens. */
@@ -92,14 +95,14 @@ class FirebaseAuth(
     suspend fun idToken(forceRefresh: Boolean = false): String {
         val c = cached
         if (!forceRefresh && c != null && now() < cachedExpiry - REFRESH_MARGIN_MS) return c
-        val refresh = secrets.fbRefreshToken ?: throw AuthException("ต้องล็อกอินใหม่", revoked = true)
+        val refresh = secrets.fbRefreshToken ?: throw AuthException(RELOGIN_MESSAGE, revoked = true)
         val r = api.send("POST", "https://securetoken.googleapis.com/v1/token?key=${cfg.apiKey}", form("grant_type" to "refresh_token", "refresh_token" to refresh), FORM)
         if (r.code != 200) {
             val msg = errMessage(r.body)
             if (msg != null && REVOKED.any { msg.startsWith(it) }) {
                 secrets.fbRefreshToken = null // keep uid: signedIn stays true so the UI asks for a new sign-in
                 cached = null
-                throw AuthException("ต้องล็อกอินใหม่", revoked = true)
+                throw AuthException(RELOGIN_MESSAGE, revoked = true)
             }
             throw AuthException("ต่ออายุ token ไม่สำเร็จ (${msg ?: r.code})")
         }
