@@ -1,0 +1,53 @@
+package local.animeseven.sync.firebase
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+data class RestResponse(val code: Int, val body: String)
+
+class RestHttpException(val code: Int, val body: String) : Exception("HTTP $code")
+
+/** Plain HTTP for Firebase; an interface so tests fake it. `send` returns any status; IOException propagates. */
+interface RestApi {
+    suspend fun send(method: String, url: String, body: String? = null, contentType: String = "application/json"): RestResponse
+
+    /** SSE stream; completes when the server closes it, throws [RestHttpException] on a non-200 start. */
+    fun stream(url: String): Flow<SseEvent>
+}
+
+class OkHttpRestApi(private val okHttp: OkHttpClient) : RestApi {
+    // Normal calls: 10 s connect / 15 s call. Streams: no call timeout, 90 s read (RTDB keep-alive is every 30 s).
+    private val calls = okHttp.newBuilder().connectTimeout(10, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
+    private val streams = okHttp.newBuilder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
+
+    override suspend fun send(method: String, url: String, body: String?, contentType: String): RestResponse = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url).method(method, body?.toRequestBody(contentType.toMediaType())).build()
+        calls.newCall(req).execute().use { RestResponse(it.code, it.body?.string().orEmpty()) }
+    }
+
+    override fun stream(url: String): Flow<SseEvent> = callbackFlow {
+        val call = streams.newCall(Request.Builder().url(url).header("Accept", "text/event-stream").build())
+        launch(Dispatchers.IO) {
+            try {
+                call.execute().use { resp ->
+                    if (resp.code != 200) throw RestHttpException(resp.code, resp.body?.string().orEmpty())
+                    val source = resp.body!!.source()
+                    parseSse(generateSequence { source.readUtf8Line() }).forEach { trySend(it) }
+                }
+                close()
+            } catch (e: Throwable) {
+                close(e)
+            }
+        }
+        awaitClose { call.cancel() }
+    }
+}
