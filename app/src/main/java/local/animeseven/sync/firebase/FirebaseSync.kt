@@ -106,7 +106,7 @@ class FirebaseSync(
                 var end: String? = null
                 api.stream(url("history", token))
                     .takeWhile { e -> (e.event != "auth_revoked" && e.event != "cancel").also { if (!it) end = e.event } }
-                    .collect { e -> if (e.event == "put" || e.event == "patch") applyLive(e.data) }
+                    .collect { e -> if (e.event == "put" || e.event == "patch") applyLive(e.event, e.data) }
                 if (end == "auth_revoked") { forceRefresh = true; continue } // token expired under the stream: refresh, reopen at once
             } catch (e: CancellationException) {
                 throw e
@@ -125,18 +125,22 @@ class FirebaseSync(
 
     // ---- internals ----
 
-    private suspend fun applyLive(data: String) {
+    private suspend fun applyLive(event: String, data: String) {
         val c = parseRtdbData(data)
         val segs = c.path.trim('/').split('/').filter { it.isNotEmpty() }
-        val got: Map<String, Record> = when {
-            segs.isEmpty() -> (c.data as? JsonObject)?.let(::records) ?: emptyMap()
-            segs.size == 1 -> (c.data as? JsonObject)?.let { mapOf(decodeSlugKey(segs[0]) to Record(it)) } ?: emptyMap()
-            else -> { pull(); return } // a single field changed (foreign writer): read the record whole
+        // A patch below the root carries only the changed fields, so it is no record: read the record whole instead.
+        if (segs.size > 1 || (segs.size == 1 && event == "patch")) { pull(); return }
+        if (segs.isEmpty()) {
+            val got = (c.data as? JsonObject)?.let(::records) ?: emptyMap()
+            // put / replaces the server's history; patch / replaces the named children whole
+            known = if (event == "put") got else (known ?: emptyMap()) + got
+            store.mergeRemote(got)
+        } else {
+            val rec = (c.data as? JsonObject)?.let(::Record) ?: return
+            known = (known ?: emptyMap()) + (decodeSlugKey(segs[0]) to rec)
+            store.mergeRemote(mapOf(decodeSlugKey(segs[0]) to rec))
         }
-        if (got.isEmpty()) return
-        known = (known ?: emptyMap()) + got
-        store.mergeRemote(got)
-        if (isAhead(store.history.value, known!!)) schedulePush(false)
+        if (isAhead(store.history.value, known ?: emptyMap())) schedulePush(false)
     }
 
     private suspend fun pullLocked(): Map<String, Record> {

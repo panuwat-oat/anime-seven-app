@@ -213,6 +213,35 @@ class FirebaseSyncTest {
         assertEquals(1, api.calls)
     }
 
+    @Test fun liveLoop_partialPatchAtSlugPullsInsteadOfMerging() = runBlocking {
+        var gets = 0
+        val api = Fake { r -> if (r.method == "GET") RestResponse(200, if (gets++ == 0) "null" else """{"s1":${rec(999, ",\"ep\":3")}}""") else RestResponse(200, "{}") }
+        api.streams += { flow {
+            emit(SseEvent("patch", """{"path":"/s1","data":{"updated":999}}"""))
+            delay(Long.MAX_VALUE)
+        } }
+        val s = store("""{"s1":${rec(10, ",\"ep\":1")}}""")
+        val job = scope.launch { sync(api, s).liveLoop() }
+        until { s.history.value["s1"]!!.updated == 999L }
+        job.cancel()
+        val r = s.history.value["s1"]!!
+        assertEquals("x", r.title)
+        assertEquals(3, r.ep)
+        assertTrue(api.patches().none { it.body!!.contains("\"updated\":999,") && !it.body!!.contains("title") })
+    }
+
+    @Test fun liveLoop_putRootReplacesKnown() = runBlocking {
+        val api = Fake { r -> if (r.method == "GET") RestResponse(200, """{"s2":${rec(100)}}""") else RestResponse(200, "{}") }
+        api.streams += { flow {
+            emit(SseEvent("put", """{"path":"/","data":null}""")) // the server was wiped: s2 is ahead of it again
+            delay(Long.MAX_VALUE)
+        } }
+        val job = scope.launch { sync(api, store("""{"s2":${rec(100)}}""")).liveLoop() }
+        until { api.patches().isNotEmpty() }
+        job.cancel()
+        assertEquals(setOf("s2"), bodyKeys(api.patches()[0]))
+    }
+
     private suspend fun until(ok: () -> Boolean) {
         repeat(200) { if (ok()) return; delay(25) }
         throw AssertionError("timed out")

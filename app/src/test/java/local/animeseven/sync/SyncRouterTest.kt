@@ -74,6 +74,17 @@ class SyncRouterTest {
         job.cancel()
     }
 
+    @Test fun router_restartsLiveLoopOnSignInWhileAlreadySignedIn() = runBlocking {
+        secrets.fbUid = "u1" // signedIn stays true after a revoked token
+        val gist = FakeSync(SyncState.Idle(1)); val fb = FakeSync(SyncState.Idle(2))
+        val r = SyncRouter(gist, fb, auth, store, scope)
+        val job = scope.launch { r.liveLoop() }
+        until { fb.live == 1 }
+        r.onSignedInChanged() // new sign-in, same flag value
+        until { fb.live == 2 }
+        job.cancel()
+    }
+
     private suspend fun until(ok: () -> Boolean) {
         repeat(200) { if (ok()) return; delay(25) }
         throw AssertionError("timed out")

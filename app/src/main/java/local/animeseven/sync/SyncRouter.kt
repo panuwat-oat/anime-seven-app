@@ -31,13 +31,15 @@ class SyncRouter(
     store: HistoryStore,
     scope: CoroutineScope,
 ) : HistorySync {
-    private val firebaseActive = MutableStateFlow(auth.signedIn)
-    private val active: HistorySync get() = if (firebaseActive.value) firebase else gist
+    /** [gen] changes on every sign-in call, so the live loop restarts even when signedIn stays true (revoked token, then a new sign-in). */
+    private data class Sel(val firebase: Boolean, val gen: Int)
+    private val sel = MutableStateFlow(Sel(auth.signedIn, 0))
+    private val active: HistorySync get() = if (sel.value.firebase) firebase else gist
 
-    val usingFirebase: Boolean get() = firebaseActive.value
+    val usingFirebase: Boolean get() = sel.value.firebase
 
-    override val state: StateFlow<SyncState> = firebaseActive
-        .flatMapLatest { if (it) firebase.state else gist.state }
+    override val state: StateFlow<SyncState> = sel
+        .flatMapLatest { if (it.firebase) firebase.state else gist.state }
         .stateIn(scope, SharingStarted.Eagerly, active.state.value)
 
     init {
@@ -46,12 +48,12 @@ class SyncRouter(
 
     /** Call after sign-in / sign-out: switches the backend (live loop restarts on it, state follows it). */
     fun onSignedInChanged() {
-        firebaseActive.value = auth.signedIn
+        sel.value = Sel(auth.signedIn, sel.value.gen + 1)
     }
 
     override suspend fun pull() = active.pull()
     override suspend fun push() = active.push()
     override suspend fun syncNow() = active.syncNow()
     override fun schedulePush(now: Boolean) = active.schedulePush(now)
-    override suspend fun liveLoop() = firebaseActive.collectLatest { if (it) firebase.liveLoop() else gist.liveLoop() }
+    override suspend fun liveLoop() = sel.collectLatest { if (it.firebase) firebase.liveLoop() else gist.liveLoop() }
 }
